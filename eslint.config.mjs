@@ -41,4 +41,31 @@ export default ts.config(
       ],
     },
   },
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/db/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'better-sqlite3',
+              message: 'SQLite access is owned exclusively by src/db/.',
+            },
+            {
+              name: 'drizzle-orm',
+              message: 'Drizzle ORM access is owned exclusively by src/db/.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['drizzle-orm/*'],
+              message: 'Drizzle ORM access is owned exclusively by src/db/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );
