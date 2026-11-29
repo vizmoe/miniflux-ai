@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../db/database.js';
+import { AdminSessionStore } from '../db/sessions.js';
 import { ApiError } from '../shared/errors.js';
 import { equalSecret } from '../shared/http.js';
 
@@ -22,7 +23,10 @@ export class AdminSessions {
     string,
     { count: number; until: number }
   >();
-  constructor(private readonly service: AdminSessionContext) {}
+  private readonly store: AdminSessionStore;
+  constructor(private readonly service: AdminSessionContext) {
+    this.store = new AdminSessionStore(service.db);
+  }
   private token(request: FastifyRequest): string {
     return (
       (request.headers.cookie ?? '')
@@ -68,13 +72,10 @@ export class AdminSessions {
       return;
     }
     const token = this.token(request);
-    const session =
-      /^[\da-f]{64}$/.test(token) &&
-      this.service.db.get<{ expires_at: number }>(
-        'SELECT expires_at FROM admin_sessions WHERE token_hash=?',
-        this.hash(token),
-      );
-    if (!session || session.expires_at <= Date.now())
+    const expiresAt = /^[\da-f]{64}$/.test(token)
+      ? this.store.findExpiry(this.hash(token))
+      : undefined;
+    if (!expiresAt || expiresAt <= Date.now())
       throw new ApiError(401, 'unauthorized');
     if (!['GET', 'HEAD'].includes(request.method)) this.sameOrigin(request);
     if (request.headers['sec-fetch-site'] === 'cross-site')
@@ -112,22 +113,12 @@ export class AdminSessions {
       }
       this.failures.delete(request.ip);
       const session = randomBytes(32).toString('hex');
-      this.service.db.transaction(() => {
-        this.service.db.run(
-          'DELETE FROM admin_sessions WHERE expires_at<=? OR token_hash=?',
-          now,
-          this.hash(this.token(request)),
-        );
-        // A bounded set of devices prevents unbounded durable session accumulation.
-        this.service.db.run(
-          'DELETE FROM admin_sessions WHERE token_hash IN (SELECT token_hash FROM admin_sessions ORDER BY expires_at DESC LIMIT -1 OFFSET 31)',
-        );
-        this.service.db.run(
-          'INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)',
-          this.hash(session),
-          now + lifetime,
-        );
-      });
+      this.store.replace(
+        this.hash(this.token(request)),
+        this.hash(session),
+        now,
+        now + lifetime,
+      );
       return reply
         .header('Cache-Control', 'no-store')
         .header('Set-Cookie', this.cookie(request, session, lifetime / 1000))
@@ -136,10 +127,7 @@ export class AdminSessions {
     });
     app.delete('/auth/session', async (request, reply) => {
       this.sameOrigin(request);
-      this.service.db.run(
-        'DELETE FROM admin_sessions WHERE token_hash=?',
-        this.hash(this.token(request)),
-      );
+      this.store.delete(this.hash(this.token(request)));
       return reply
         .header('Cache-Control', 'no-store')
         .header('Set-Cookie', this.cookie(request, '', 0))

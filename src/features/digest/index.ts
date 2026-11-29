@@ -317,8 +317,7 @@ export class DigestController {
       reason:
         !active || this.importReady ? null : this.binding.lastStatus.reason,
       output_feeds: feeds.map((feed) => {
-        const waiting = this.repository.db.all<{ created_at: number }>(
-          "SELECT r.created_at FROM digest_runs r JOIN digest_windows w ON w.id=r.digest_window_id WHERE w.job_id=? AND r.partition_key=? AND r.state='pending' AND r.output_feed_id IS NULL",
+        const waiting = this.repository.awaitingOutputFeedCreatedAt(
           feed.job_id,
           feed.partition_key,
         );
@@ -329,7 +328,7 @@ export class DigestController {
           oldest_awaiting_output_feed_since:
             feed.state === 'ready' || !waiting.length
               ? null
-              : Math.min(...waiting.map((r) => r.created_at)),
+              : Math.min(...waiting),
         };
       }),
     };

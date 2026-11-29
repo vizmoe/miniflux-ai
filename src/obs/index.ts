@@ -305,20 +305,10 @@ export class Metrics {
     for (const type of taskTypes)
       this.gauges
         .get('tasks_inflight')!
-        .set(
-          { type },
-          repository.db.get<{ n: number }>(
-            "SELECT count(*) AS n FROM tasks WHERE type=? AND state='leased'",
-            type,
-          )!.n,
-        );
+        .set({ type }, repository.inflightTaskCount(type));
     this.gauges
       .get('entries_render_pending')!
-      .set(
-        repository.db.get<{ n: number }>(
-          'SELECT count(*) AS n FROM entries WHERE render_generation>rendered_generation',
-        )!.n,
-      );
+      .set(repository.renderPendingCount());
     this.gauges
       .get('subsystem_ready')!
       .set(

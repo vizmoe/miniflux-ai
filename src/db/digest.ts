@@ -1,101 +1,49 @@
-import {
-  canonicalJson,
-  expandTemplate,
-  safeId,
-  validDate,
-} from '../shared/primitives.js';
+import { canonicalJson, safeId } from '../shared/primitives.js';
 import {
   digestPayloadSchema,
   digestSnapshotSchema,
   digestStatsSchema,
-  evaluateScope,
   zeroDigestStats,
   type DigestSnapshot,
   type DigestStats,
 } from '../shared/contracts/index.js';
-import type { Entry, FeedRecord, digestRuns, digestWindows } from './schema.js';
-import type { Repository, Task } from './repository.js';
 import { ApiError } from '../shared/errors.js';
+import { DigestFeedStore } from './digest-feeds.js';
+import {
+  digestExclusionReason,
+  validateDigestTarget,
+  type DigestRun,
+  type DigestWindow,
+} from './digest-paths.js';
+import type { Repository, Task } from './repository.js';
+import type { Entry, FeedRecord, digestRuns, digestWindows } from './schema.js';
 
-export type DigestWindow = Omit<
-  typeof digestWindows.$inferSelect,
-  'config_snapshot'
-> & { config_snapshot: DigestSnapshot };
-export type DigestRun = Omit<typeof digestRuns.$inferSelect, 'ai_stats'> & {
-  ai_stats: DigestStats;
-};
-export type PartitionKey = 'all' | `category:${number}`;
-export function feedPath(jobId: string, key: string): string {
-  return key === 'all'
-    ? `/digest/feeds/${jobId}.xml`
-    : `/digest/feeds/${jobId}/categories/${key.slice(9)}.xml`;
-}
-export function permalinkPath(
-  jobId: string,
-  key: string,
-  date: string,
-): string {
-  return key === 'all'
-    ? `/digest/${jobId}/${date}`
-    : `/digest/${jobId}/categories/${key.slice(9)}/${date}`;
-}
-export function templateValues(
-  snapshot: DigestSnapshot,
-  key: string,
-  title: string | null,
-  date?: string,
-): Record<string, string> {
-  return {
-    job_id: snapshot.job_id,
-    ...(date ? { date } : {}),
-    ...(key !== 'all'
-      ? { category_key: key.slice(9), category_title: title! }
-      : {}),
-  };
-}
-function validateTarget(snapshot: DigestSnapshot, target?: string): void {
-  if (
-    target !== undefined &&
-    (snapshot.output.partition_by === 'all'
-      ? target !== 'all'
-      : !/^category:[1-9]\d*$/.test(target) ||
-        !safeId.safeParse(Number(target.slice(9))).success)
-  )
-    throw new ApiError(400, 'invalid_partition_key');
-}
-function exclusionReason(
-  snapshot: DigestSnapshot,
-  entry: Entry,
-): string | null {
-  let reason: string | null = null;
-  if (evaluateScope(snapshot.scope, entry).action === 'deny')
-    reason = 'scope_denied';
-  else if (
-    entry.source_content_units < snapshot.selection.min_item_source_units
-  )
-    reason = 'content_too_short';
-  else if (!entry.source_title.trim()) reason = 'source_title_missing';
-  else {
-    try {
-      if (!['http:', 'https:'].includes(new URL(entry.entry_url).protocol))
-        reason = 'entry_url_invalid';
-    } catch {
-      reason = 'entry_url_invalid';
-    }
-  }
-  return reason;
-}
+export {
+  feedPath,
+  permalinkPath,
+  templateValues,
+  type DigestRun,
+  type DigestWindow,
+  type PartitionKey,
+} from './digest-paths.js';
+
 export class DigestRepository {
+  private readonly feedStore: DigestFeedStore;
+
   constructor(
     readonly repository: Repository,
     private readonly excluded: (
       jobId: string,
       reason: string,
     ) => void = () => {},
-  ) {}
+  ) {
+    this.feedStore = new DigestFeedStore(repository.db, () => repository.now());
+  }
+
   get db() {
     return this.repository.db;
   }
+
   window(id: number): DigestWindow | undefined {
     const row = this.db.get<typeof digestWindows.$inferSelect>(
       'SELECT * FROM digest_windows WHERE id=?',
@@ -112,6 +60,7 @@ export class DigestRepository {
       throw new Error('invalid_digest_window');
     return { ...row, config_snapshot: snapshot };
   }
+
   windows(limit = 100): DigestWindow[] {
     return this.db
       .all<{ id: number }>(
@@ -120,6 +69,7 @@ export class DigestRepository {
       )
       .map((r) => this.window(r.id)!);
   }
+
   incompleteWindows(): DigestWindow[] {
     return this.db
       .all<{ id: number }>(
@@ -127,6 +77,7 @@ export class DigestRepository {
       )
       .map((r) => this.window(r.id)!);
   }
+
   run(id: number): DigestRun | undefined {
     const row = this.db.get<typeof digestRuns.$inferSelect>(
       'SELECT * FROM digest_runs WHERE id=?',
@@ -136,6 +87,7 @@ export class DigestRepository {
       ? { ...row, ai_stats: digestStatsSchema.parse(JSON.parse(row.ai_stats)) }
       : undefined;
   }
+
   runs(windowId: number): DigestRun[] {
     return this.db
       .all<{ id: number }>(
@@ -144,59 +96,53 @@ export class DigestRepository {
       )
       .map((r) => this.run(r.id)!);
   }
+
   candidates(runId: number): Entry[] {
     return this.db.all<Entry>(
       'SELECT e.* FROM digest_run_candidates c JOIN entries e ON e.entry_id=c.entry_id WHERE c.digest_run_id=? ORDER BY c.selection_position',
       runId,
     );
   }
+
   feed(jobId: string, key: string): FeedRecord | undefined {
-    return this.db.get<FeedRecord>(
-      'SELECT * FROM digest_output_feeds WHERE job_id=? AND partition_key=?',
-      jobId,
-      key,
-    );
+    return this.feedStore.feed(jobId, key);
   }
+
   feeds(): FeedRecord[] {
-    return this.db.all<FeedRecord>(
-      'SELECT * FROM digest_output_feeds ORDER BY job_id,partition_key',
-    );
+    return this.feedStore.feeds();
   }
+
   ensureFeed(
     snapshot: DigestSnapshot,
     key: string,
     categoryTitle: string | null,
   ): FeedRecord {
-    const existing = this.feed(snapshot.job_id, key);
-    if (existing) return existing;
-    const categoryId =
-      key === 'all' ? null : safeId.parse(Number(key.slice(9)));
-    if (
-      categoryId !== null &&
-      (!categoryTitle?.trim() || key !== `category:${categoryId}`)
-    )
-      throw new Error('invalid_partition');
-    const title = expandTemplate(
-      snapshot.output.feed_title_template,
-      templateValues(snapshot, key, categoryTitle),
-    );
-    if (!title.trim()) throw new Error('invalid_feed_title');
-    this.db.run(
-      'INSERT INTO digest_output_feeds(job_id,partition_key,source_category_id,source_category_title,destination_category_id,feed_title,feed_url,feed_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      snapshot.job_id,
-      key,
-      categoryId,
-      categoryTitle,
-      snapshot.output.destination_category_id ?? categoryId,
-      title,
-      `${snapshot.output.public_base_url}${feedPath(snapshot.job_id, key)}`,
-      snapshot.output.existing_feed_id,
-      'initializing',
-      this.repository.now(),
-      this.repository.now(),
-    );
-    return this.feed(snapshot.job_id, key)!;
+    return this.feedStore.ensureFeed(snapshot, key, categoryTitle);
   }
+
+  markFeed(
+    jobId: string,
+    key: string,
+    state: 'ready' | 'degraded',
+    reason: string | null,
+    next: number | null,
+    feed?: { id: number; categoryId: number },
+  ): void {
+    this.feedStore.markFeed(jobId, key, state, reason, next, feed);
+  }
+
+  awaitingOutputFeedCreatedAt(jobId: string, key: string): number[] {
+    return this.feedStore.awaitingOutputFeedCreatedAt(jobId, key);
+  }
+
+  resolveDigestPermalink(
+    jobId: string,
+    partition: string,
+    date: string,
+  ): { outputFeedId: number; minifluxEntryId: number } | null {
+    return this.feedStore.resolveDigestPermalink(jobId, partition, date);
+  }
+
   claimWindow(
     snapshot: DigestSnapshot,
     end: number,
@@ -233,6 +179,7 @@ export class DigestRepository {
       return { window: this.window(Number(id))!, created: true };
     });
   }
+
   private candidateGroups(
     window: DigestWindow,
     existing: Map<string, DigestRun>,
@@ -255,9 +202,9 @@ export class DigestRepository {
         outputs.has(entry.feed_id)
       )
         continue;
-      const reason = exclusionReason(snapshot, entry);
+      const reason = digestExclusionReason(snapshot, entry);
       if (reason) {
-        this.db.afterCommit(() => this.excluded(snapshot.job_id, reason!));
+        this.db.afterCommit(() => this.excluded(snapshot.job_id, reason));
         continue;
       }
       const group = groups.get(key) ?? [];
@@ -266,6 +213,7 @@ export class DigestRepository {
     }
     return groups;
   }
+
   select(
     windowId: number,
     target?: string,
@@ -278,7 +226,7 @@ export class DigestRepository {
       const window = this.window(windowId);
       if (!window) throw new Error('digest_window_not_found');
       const snapshot = window.config_snapshot;
-      validateTarget(snapshot, target);
+      validateDigestTarget(snapshot, target);
       const existing = new Map(
         this.runs(window.id).map((r) => [r.partition_key, r]),
       );
@@ -353,6 +301,7 @@ export class DigestRepository {
       return results;
     });
   }
+
   continuationSnapshot(jobId: string, key: string): DigestSnapshot | undefined {
     const row = this.db.get<{ id: number }>(
       "SELECT w.id FROM digest_windows w JOIN digest_runs r ON r.digest_window_id=w.id WHERE w.job_id=? AND r.partition_key=? AND r.state IN ('pending','running') ORDER BY w.window_end,r.id LIMIT 1",
@@ -361,37 +310,7 @@ export class DigestRepository {
     );
     return row ? this.window(row.id)!.config_snapshot : undefined;
   }
-  markFeed(
-    jobId: string,
-    key: string,
-    state: 'ready' | 'degraded',
-    reason: string | null,
-    next: number | null,
-    feed?: { id: number; categoryId: number },
-  ): void {
-    this.db.transaction(() => {
-      const previous = this.feed(jobId, key);
-      if (!previous) throw new Error('feed_registry_missing');
-      if (feed) {
-        safeId.parse(feed.id);
-        safeId.parse(feed.categoryId);
-        if (previous.feed_id !== null && previous.feed_id !== feed.id)
-          throw new Error('feed_identity_changed');
-      }
-      this.db.run(
-        'UPDATE digest_output_feeds SET state=?,reason=?,last_attempt_at=?,next_attempt_at=?,feed_id=?,destination_category_id=?,updated_at=? WHERE job_id=? AND partition_key=?',
-        state,
-        reason,
-        this.repository.now(),
-        next,
-        feed?.id ?? previous.feed_id,
-        feed?.categoryId ?? previous.destination_category_id,
-        this.repository.now(),
-        jobId,
-        key,
-      );
-    });
-  }
+
   activate(capability: () => boolean): number {
     return this.db.transaction(() => {
       if (!capability()) return 0;
@@ -437,6 +356,7 @@ export class DigestRepository {
       return created;
     });
   }
+
   taskForRun(runId: number): Task | undefined {
     const row = this.db.get<{ id: number }>(
       "SELECT id FROM tasks WHERE type='digest' AND json_extract(payload,'$.digest_run_id')=? ORDER BY id DESC LIMIT 1",
@@ -444,6 +364,7 @@ export class DigestRepository {
     );
     return row ? this.repository.task(row.id) : undefined;
   }
+
   completeImport(task: Task, entryId: number, stats: DigestStats): void {
     this.db.transaction(() => {
       this.repository.assertOwner(task);
@@ -476,6 +397,7 @@ export class DigestRepository {
       );
     });
   }
+
   waiting(run: DigestRun, capability: boolean) {
     const window = this.window(run.digest_window_id)!,
       feed = this.feed(window.job_id, run.partition_key),
@@ -501,27 +423,5 @@ export class DigestRepository {
           ? run.created_at
           : null,
     };
-  }
-  resolveDigestPermalink(
-    jobId: string,
-    partition: string,
-    date: string,
-  ): { outputFeedId: number; minifluxEntryId: number } | null {
-    if (!validDate(date)) return null;
-    const row = this.db.get<{
-      output_feed_id: number;
-      miniflux_entry_id: number;
-    }>(
-      "SELECT r.output_feed_id,r.miniflux_entry_id FROM digest_runs r JOIN digest_windows w ON w.id=r.digest_window_id WHERE w.job_id=? AND r.partition_key=? AND w.digest_date=? AND r.state='imported'",
-      jobId,
-      partition,
-      date,
-    );
-    return row
-      ? {
-          outputFeedId: safeId.parse(row.output_feed_id),
-          minifluxEntryId: safeId.parse(row.miniflux_entry_id),
-        }
-      : null;
   }
 }
