@@ -126,6 +126,20 @@ describe('executable architecture boundaries', () => {
     expect(findCycles(moduleGraph), 'module-level cycles').toEqual([]);
   });
 
+  it('confines direct SQL and raw database query calls strictly to src/db/', () => {
+    for (const file of files('src').filter(
+      (f) => f.endsWith('.ts') && !f.startsWith('src/db/'),
+    )) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, `${file} calls raw database query method`).not.toMatch(
+        /\bdb\.(?:get|all|run)\s*[<(]/,
+      );
+      expect(text, `${file} embeds SQL statement`).not.toMatch(
+        /['"`]\s*(?:SELECT|INSERT|UPDATE|DELETE)\s+.+?\b(?:FROM|INTO|SET)\b/i,
+      );
+    }
+  });
+
   it('contains no original-page, Readability, fetch-content or alternate-storage path', () => {
     const production = files('src')
       .filter((f) => f.endsWith('.ts'))

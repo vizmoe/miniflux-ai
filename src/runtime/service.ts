@@ -206,21 +206,19 @@ export async function createService(
   };
   const summaries = async () => {
     admission.requireEnabled(['summary']);
-    const rows = db.all<{ entry_id: number }>(
-      config.features.summary.schedule.cron
-        ? "SELECT entry_id FROM entry_feature_states WHERE kind='summary' AND state='scheduled' ORDER BY created_at,entry_id"
-        : "SELECT entry_id FROM entry_feature_states WHERE kind='summary' AND current_artifact_id IS NULL ORDER BY created_at,entry_id",
+    const entryIds = repository.dueSummaryEntryIds(
+      Boolean(config.features.summary.schedule.cron),
     );
     let count = 0;
-    for (const row of rows)
-      await lock.with(row.entry_id, () => {
-        if (repository.activeGeneration(row.entry_id)) return;
-        const entry = repository.entry(row.entry_id)!;
+    for (const entryId of entryIds)
+      await lock.with(entryId, () => {
+        if (repository.activeGeneration(entryId)) return;
+        const entry = repository.entry(entryId)!;
         const plan = admission.plan(entry, 0, ['summary'], {
           force: true,
           ignoreScope: true,
         });
-        admission.apply(repository, row.entry_id, plan);
+        admission.apply(repository, entryId, plan);
         if (plan.payload) count++;
       });
     return count;
