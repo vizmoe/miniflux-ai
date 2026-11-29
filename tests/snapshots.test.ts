@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createService } from '../src/runtime/service.js';
 import { retrySnapshot } from '../src/config/snapshots.js';
-import { artifactStats } from '../src/ai/stats.js';
+import { artifactStats } from '../src/shared/stats.js';
 import {
   serviceFixture,
   config,

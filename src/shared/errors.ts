@@ -1,5 +1,4 @@
-import { lastErrorSchema } from '../db/documents.js';
-import type { LastError } from '../db/documents.js';
+import { lastErrorSchema, type LastError } from './contracts/errors.js';
 
 export class WorkError extends Error {
   readonly detail: LastError;
@@ -24,6 +23,7 @@ export class WorkError extends Error {
     });
   }
 }
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -33,11 +33,13 @@ export class ApiError extends Error {
     super(code);
   }
 }
+
 export class LeaseLost extends Error {
   constructor() {
     super('lease_lost');
   }
 }
+
 export function safeWorkError(error: unknown): WorkError {
   if (error instanceof WorkError) return error;
   if (
@@ -46,8 +48,4 @@ export function safeWorkError(error: unknown): WorkError {
   )
     return new WorkError('request_timeout', 'timeout', true);
   return new WorkError('operation_failed', 'repository', true);
-}
-export function upstreamRequestId(headers: Headers): string | null {
-  const value = headers.get('x-request-id') ?? headers.get('request-id');
-  return value && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : null;
 }

@@ -35,7 +35,7 @@ A companion service for one Miniflux account. It translates articles, generates 
 
 The example starts in provider setup mode. `/healthz` succeeds when the HTTP server is running; `/readyz` remains unavailable until the model, Miniflux account binding and ingestion bootstrap are ready. Saving a provider does not make a test model call.
 
-The service checks Miniflux against the version declared in [the runtime constants](src/config/constants.ts). Use that compatible Miniflux release or validate a deliberate compatibility change before upgrading it. A failed compatibility probe pauses new ingestion and task claims; the service retries the probe and resumes work after recovery. The service supports Chat Completions providers with JSON output, including JSON and SSE transport responses; it does not implement the OpenAI Responses API.
+The service checks Miniflux against the version declared in [the runtime constants](src/shared/constants.ts). Use that compatible Miniflux release or validate a deliberate compatibility change before upgrading it. A failed compatibility probe pauses new ingestion and task claims; the service retries the probe and resumes work after recovery. The service supports Chat Completions providers with JSON output, including JSON and SSE transport responses; it does not implement the OpenAI Responses API.
 
 For the published GHCR image, authenticate first if the package is private using credentials with package-read access (`docker login ghcr.io`):
 
@@ -49,7 +49,7 @@ docker compose up -d --no-build
 
 ## Configure processing
 
-The complete configuration contract and defaults are defined in [the configuration schema](src/config/index.ts), with [scope predicates](src/config/scope.ts) and [prompt templates](src/config/prompts.ts) alongside it. Unknown keys and duplicate YAML keys are rejected.
+The complete configuration contract and defaults are defined in [the configuration schema](src/config/index.ts), with [scope predicates](src/shared/contracts/scope.ts) and [prompt templates](src/config/prompts.ts) alongside it. Unknown keys and duplicate YAML keys are rejected.
 
 - **Translation** writes translated blocks and a translated title alongside the retained source. It preserves Miniflux-supported inline formatting, explicit line breaks, links, and inline code. Responses that lose formatting are repaired or rejected before saving. `output_language` supplies the shared output language; `features.translation.target_language` can override it. Existing translations remain readable; reprocess their translation feature to regenerate them with formatting.
 - **Summary** supports paragraph or bullet output, a minimum source size, an output-size limit, and an optional schedule.
@@ -118,7 +118,7 @@ To reuse an existing feed, set `output.existing_feed_id`; its feed URL must matc
 
 ## Data and operations
 
-The persistent state is `/app/data` in the image and `./data` when running locally. The database and lock filenames are defined in [the runtime constants](src/config/constants.ts). SQLite migrations run automatically before the service starts.
+The persistent state is `/app/data` in the image and `./data` when running locally. The database and lock filenames are defined in [the runtime constants](src/shared/constants.ts). SQLite migrations run automatically before the service starts.
 
 Run one service instance per data directory and Miniflux account. An OS file lock prevents concurrent writers. The database records account identity; changing the configured account or base URL is checked before work resumes. The management interface provides the base-URL confirmation operation for an intentional move of the same account.
 

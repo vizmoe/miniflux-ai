@@ -15,13 +15,12 @@ import { dirname, resolve } from 'node:path';
 import { flockSync } from 'fs-ext';
 import { isAlias, isNode, parseDocument } from 'yaml';
 import type { Document } from 'yaml';
-import { ApiError } from '../obs/errors.js';
-import { canonicalJson } from './primitives.js';
+import { ApiError } from '../shared/errors.js';
+import { canonicalJson } from '../shared/primitives.js';
+import type { Scope } from '../shared/contracts/index.js';
 import { ConfigurationError } from './errors.js';
-import { parseConfig } from './index.js';
+import { parseConfig, scopeLocation } from './index.js';
 import type { AiConfiguration, Config } from './index.js';
-import { scopeLocation } from './scope.js';
-import type { Scope } from './scope.js';
 
 export const revisionOf = (text: string): string =>
   createHash('sha256').update(text).digest('hex');

@@ -4,7 +4,10 @@ export { ConfigurationError } from './errors.js';
 import { Cron } from 'croner';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
-import { DIGEST_JOB_ID_PATTERN } from './constants.js';
+import {
+  DIGEST_JOB_ID_PATTERN,
+  PROVIDER_ID_PATTERN,
+} from '../shared/constants.js';
 import {
   canonicalLanguage,
   durationMs,
@@ -13,9 +16,9 @@ import {
   normalizeBaseUrl,
   safeId,
   templateParts,
-} from './primitives.js';
+} from '../shared/primitives.js';
+import { scopeSchema } from '../shared/contracts/index.js';
 import { DEFAULT_PROMPTS } from './prompts.js';
-import { scopeSchema } from './scope.js';
 
 function transformString(fn: (v: string) => string) {
   return z.string().transform((v, ctx) => {
@@ -168,7 +171,7 @@ const secret = z
   .refine((v) => !/[\r\n]/.test(v) && !/\$\{[^}]+\}/.test(v));
 export const providerSchema = z
   .object({
-    id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+    id: z.string().regex(PROVIDER_ID_PATTERN),
     enabled: boolean.prefault(true),
     priority: number(0).prefault(0),
     base_url: url.refine((v) => !v.endsWith('/chat/completions')),
@@ -404,4 +407,23 @@ export function redactConfig(config: Config): unknown {
     copy.ingestion.webhook.secret = '[REDACTED]';
   if (copy.server.admin_token) copy.server.admin_token = '[REDACTED]';
   return copy;
+}
+
+export function scopeLocation(config: Config, target: string) {
+  if (target === 'translation' || target === 'summary')
+    return {
+      owner: config.features[target],
+      path: ['features', target, 'scope'] as Array<string | number>,
+    };
+  if (!target.startsWith('digest:')) return undefined;
+  const index = config.features.digest.jobs.findIndex(
+    (job) => job.id === target.slice('digest:'.length),
+  );
+  if (index < 0) return undefined;
+  return {
+    owner: config.features.digest.jobs[index]!,
+    path: ['features', 'digest', 'jobs', index, 'scope'] as Array<
+      string | number
+    >,
+  };
 }

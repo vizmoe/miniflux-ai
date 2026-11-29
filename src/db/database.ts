@@ -8,7 +8,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import {
   INSTANCE_LOCK_FILE,
   SQLITE_DATABASE_FILE,
-} from '../config/constants.js';
+} from '../shared/constants.js';
 
 /** Owns the kernel lock for its entire lifetime, including all migrations. */
 export class Database {

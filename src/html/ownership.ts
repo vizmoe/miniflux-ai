@@ -1,4 +1,4 @@
-import { WorkError } from '../obs/errors.js';
+import { WorkError } from '../shared/errors.js';
 import {
   canonicalTree,
   isElement,

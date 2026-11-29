@@ -11,7 +11,7 @@ import { createService } from '../../src/runtime/service.js';
 import { buildServer } from '../../src/server/index.js';
 import { YamlConfiguration } from '../../src/config/store.js';
 import { sanitize } from '../../src/html/minifluxSanitizer.js';
-import { MINIFLUX_SUPPORTED_VERSION } from '../../src/config/constants.js';
+import { MINIFLUX_SUPPORTED_VERSION } from '../../src/shared/constants.js';
 import type { Operation } from '../../src/ai/protocol.js';
 
 export const adminToken = 'local-test-admin-token';

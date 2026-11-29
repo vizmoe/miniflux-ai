@@ -3,18 +3,19 @@ import {
   expandTemplate,
   safeId,
   validDate,
-} from '../config/primitives.js';
-import { evaluateScope } from '../config/scope.js';
+} from '../shared/primitives.js';
 import {
   digestPayloadSchema,
   digestSnapshotSchema,
   digestStatsSchema,
+  evaluateScope,
   zeroDigestStats,
-} from './documents.js';
-import type { DigestSnapshot, DigestStats } from './documents.js';
+  type DigestSnapshot,
+  type DigestStats,
+} from '../shared/contracts/index.js';
 import type { Entry, FeedRecord, digestRuns, digestWindows } from './schema.js';
 import type { Repository, Task } from './repository.js';
-import { ApiError } from '../obs/errors.js';
+import { ApiError } from '../shared/errors.js';
 
 export type DigestWindow = Omit<
   typeof digestWindows.$inferSelect,

@@ -3,12 +3,22 @@ import type { DestinationStream } from 'pino';
 import { Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 import { z } from 'zod';
 import {
+  DIGEST_JOB_ID_PATTERN,
+  FEATURE_STATES,
+  PARTITION_KEY_PATTERN,
+  RECOVERY_OUTCOMES,
+  REQUEST_ID_PATTERN,
+  TASK_TYPES,
+} from '../shared/constants.js';
+import {
   artifactOperations,
   digestOperations,
   lastErrorSchema,
-} from '../db/documents.js';
-import type { AiOperation, FeatureKind, TaskType } from '../db/documents.js';
-import { safeId } from '../config/primitives.js';
+  type AiOperation,
+  type FeatureKind,
+  type TaskType,
+} from '../shared/contracts/index.js';
+import { safeId } from '../shared/primitives.js';
 import type { Repository } from '../db/repository.js';
 import { languageDiagnosticSchema } from '../lang/contracts.js';
 import type { LanguageDiagnostic } from '../lang/contracts.js';
@@ -27,20 +37,11 @@ const events = z.enum([
 ]);
 const fieldsSchema = z
   .object({
-    request_id: z
-      .string()
-      .regex(/^[A-Za-z0-9._:-]{1,128}$/)
-      .optional(),
+    request_id: z.string().regex(REQUEST_ID_PATTERN).optional(),
     entry_id: safeId.optional(),
     task_id: safeId.optional(),
-    job_id: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
-      .optional(),
-    partition_key: z
-      .string()
-      .regex(/^(all|category:[1-9]\d*)$/)
-      .optional(),
+    job_id: z.string().regex(DIGEST_JOB_ID_PATTERN).optional(),
+    partition_key: z.string().regex(PARTITION_KEY_PATTERN).optional(),
     digest_date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -57,16 +58,7 @@ const fieldsSchema = z
       .optional(),
     error: lastErrorSchema.optional(),
     language_detection: languageDiagnosticSchema.optional(),
-    recovery_outcome: z
-      .enum([
-        'unchanged',
-        'restored',
-        'regenerated',
-        'busy',
-        'missing',
-        'failed',
-      ])
-      .optional(),
+    recovery_outcome: z.enum(RECOVERY_OUTCOMES).optional(),
   })
   .strict();
 export function createLogger(
@@ -91,12 +83,7 @@ export function createLogger(
   };
 }
 export type SafeLogger = ReturnType<typeof createLogger>;
-const taskTypes = [
-  'generate_artifacts',
-  'render',
-  'digest',
-  'ingest_backfill',
-] as const;
+const taskTypes = TASK_TYPES;
 export class Metrics {
   readonly registry = new Registry();
   private readonly counters = new Map<string, Counter<string>>();
@@ -236,7 +223,7 @@ export class Metrics {
   }
   exclusion(job: string, reason: string): void {
     if (
-      !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(job) ||
+      !DIGEST_JOB_ID_PATTERN.test(job) ||
       ![
         'scope_denied',
         'content_too_short',
@@ -268,14 +255,7 @@ export class Metrics {
   feature(kind: FeatureKind, state: string): void {
     if (
       !['translation', 'summary'].includes(kind) ||
-      ![
-        'scheduled',
-        'pending',
-        'processing',
-        'ready',
-        'skipped',
-        'failed',
-      ].includes(state)
+      !(FEATURE_STATES as readonly string[]).includes(state)
     )
       throw new Error('invalid_metric_labels');
     this.counters
@@ -297,8 +277,8 @@ export class Metrics {
   }
   digest(job: string, partition: string, outcome: string): void {
     if (
-      !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(job) ||
-      !/^(all|category:[1-9]\d*)$/.test(partition) ||
+      !DIGEST_JOB_ID_PATTERN.test(job) ||
+      !PARTITION_KEY_PATTERN.test(partition) ||
       !['imported', 'failed', 'tombstoned'].includes(outcome)
     )
       throw new Error('invalid_metric_labels');

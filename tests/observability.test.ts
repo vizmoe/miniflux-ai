@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Metrics, createLogger } from '../src/obs/index.js';
-import { safeWorkError, upstreamRequestId } from '../src/obs/errors.js';
-import { artifactOperations, digestOperations } from '../src/db/documents.js';
-import type { AiOperation } from '../src/db/documents.js';
+import { safeWorkError } from '../src/shared/errors.js';
+import { upstreamRequestId } from '../src/shared/http.js';
+import {
+  artifactOperations,
+  digestOperations,
+  type AiOperation,
+} from '../src/shared/contracts/index.js';
 import { retrySnapshot } from '../src/config/snapshots.js';
 import {
   compact,

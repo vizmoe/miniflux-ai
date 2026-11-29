@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import { LANGUAGE_REVIEW_MAX_SAMPLES } from '../config/constants.js';
+import { LANGUAGE_REVIEW_MAX_SAMPLES } from '../shared/constants.js';
 import {
   nonempty,
   nonnegative,
   positive,
   safeId,
   validDate,
-} from '../config/primitives.js';
+} from '../shared/primitives.js';
 
 const block = z.object({ id: nonempty, text: nonempty }).strict();
 const blocks = z

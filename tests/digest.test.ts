@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createService } from '../src/runtime/service.js';
 import { digestSnapshot } from '../src/config/snapshots.js';
 import { DigestRepository } from '../src/db/digest.js';
-import { WorkError } from '../src/obs/errors.js';
+import { WorkError } from '../src/shared/errors.js';
 import {
   config,
   writeConfiguration,

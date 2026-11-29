@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import type { AiClient } from '../ai/client.js';
-import * as C from '../config/constants.js';
-import type { AiExecution } from '../db/documents.js';
+import * as C from '../shared/constants.js';
+import type { AiExecution } from '../shared/contracts/index.js';
 import type { SemanticBlock } from '../html/blocks.js';
 import { lexicalUnits } from '../html/units.js';
-import { WorkError } from '../obs/errors.js';
+import { WorkError } from '../shared/errors.js';
 import type { ArticleLanguageFacts, LanguageDetector } from './index.js';
 import { languageCodeSchema } from './contracts.js';
 import type { LanguageDiagnostic } from './contracts.js';

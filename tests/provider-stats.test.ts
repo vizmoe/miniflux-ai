@@ -3,12 +3,12 @@ import {
   artifactStats,
   digestStats,
   mergeDigestStats,
-} from '../src/ai/stats.js';
+} from '../src/shared/stats.js';
 import {
   aiExecutionSchema,
   artifactStatsSchema,
   digestStatsSchema,
-} from '../src/db/documents.js';
+} from '../src/shared/contracts/index.js';
 import type { CallStat } from '../src/ai/client.js';
 const call = (
   provider_id: string,

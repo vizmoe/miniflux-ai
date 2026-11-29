@@ -1,5 +1,5 @@
 import { eld } from 'eld';
-import * as C from '../config/constants.js';
+import * as C from '../shared/constants.js';
 import { lexicalUnits, isUsableSourceTitle } from '../html/units.js';
 import type { SemanticBlock } from '../html/blocks.js';
 

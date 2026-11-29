@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { trimTrailingCharacters } from '../runtime/text.js';
+import { trimTrailingCharacters } from './text.js';
 
 export const nonempty = z.string().refine((s) => s.trim().length > 0);
 export const safeId = z.int().positive();
@@ -8,6 +8,10 @@ export const positive = z.int().positive();
 export const timestamp = z.int();
 export const uniqueIds = z
   .array(safeId)
+  .transform((ids) => [...new Set(ids)].sort((a, b) => a - b));
+export const nonemptyUniqueIds = z
+  .array(safeId)
+  .nonempty()
   .transform((ids) => [...new Set(ids)].sort((a, b) => a - b));
 
 export function durationMs(value: string): number {

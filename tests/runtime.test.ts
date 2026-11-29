@@ -3,15 +3,16 @@ import {
   PrioritySemaphore,
   EntryLock,
   RequestLimiter,
-} from '../src/runtime/concurrency.js';
+} from '../src/shared/concurrency.js';
 import { Scheduler } from '../src/scheduler/index.js';
 import type { SchedulerCallbacks } from '../src/scheduler/index.js';
 import { Queue } from '../src/queue/index.js';
 import type { TaskHandler } from '../src/queue/index.js';
 import { BindingController } from '../src/miniflux/binding.js';
-import { MinifluxClient, retryAfter } from '../src/miniflux/client.js';
+import { MinifluxClient } from '../src/miniflux/client.js';
+import { retryAfter } from '../src/shared/http.js';
 import { retrySnapshot } from '../src/config/snapshots.js';
-import { WorkError } from '../src/obs/errors.js';
+import { WorkError } from '../src/shared/errors.js';
 import {
   compact,
   config,

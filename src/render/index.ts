@@ -9,14 +9,14 @@ import {
   projectSource,
 } from '../html/ownership.js';
 import { parseSource } from '../html/dom.js';
-import { renderPayloadSchema } from '../db/documents.js';
-import type { LastError } from '../db/documents.js';
+import { renderPayloadSchema } from '../shared/contracts/index.js';
+import type { LastError } from '../shared/contracts/index.js';
 import type { Repository, Task } from '../db/repository.js';
 import type { SourceReader } from '../source/index.js';
 import { assertSourceCurrent } from '../source/index.js';
 import type { MinifluxClient } from '../miniflux/client.js';
-import type { EntryLock } from '../runtime/concurrency.js';
-import { WorkError } from '../obs/errors.js';
+import type { EntryLock } from '../shared/concurrency.js';
+import { WorkError } from '../shared/errors.js';
 
 export class Renderer {
   constructor(

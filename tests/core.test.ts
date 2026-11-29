@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PrioritySemaphore, EntryLock } from '../src/runtime/concurrency.js';
+import { PrioritySemaphore, EntryLock } from '../src/shared/concurrency.js';
 import { readCompletion } from '../src/ai/response.js';
 import { extractSemanticBlocks } from '../src/html/blocks.js';
 import { parseSource } from '../src/html/dom.js';

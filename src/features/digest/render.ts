@@ -1,6 +1,6 @@
 import type { Overview, PreparedItem } from '../../ai/protocol.js';
 import { escapeHtml } from '../../html/dom.js';
-import { expandTemplate } from '../../config/primitives.js';
+import { expandTemplate } from '../../shared/primitives.js';
 import { permalinkPath, templateValues } from '../../db/digest.js';
 import type { DigestRun, DigestWindow } from '../../db/digest.js';
 import type { Entry, FeedRecord } from '../../db/schema.js';

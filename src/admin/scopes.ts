@@ -1,11 +1,13 @@
 import { z } from 'zod';
-import type { Config } from '../config/index.js';
-import { ConfigurationError } from '../config/index.js';
-import { canonicalJson, safeId } from '../config/primitives.js';
-import { scopeLocation } from '../config/scope.js';
-import type { Scope } from '../config/scope.js';
+import {
+  ConfigurationError,
+  scopeLocation,
+  type Config,
+} from '../config/index.js';
 import type { YamlConfiguration } from '../config/store.js';
-import { ApiError } from '../obs/errors.js';
+import { canonicalJson, safeId } from '../shared/primitives.js';
+import type { Scope } from '../shared/contracts/index.js';
+import { ApiError } from '../shared/errors.js';
 
 const ids = z
   .array(safeId)

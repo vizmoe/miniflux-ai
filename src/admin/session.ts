@@ -1,13 +1,19 @@
-import {
-  createHash,
-  createHmac,
-  randomBytes,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Service } from '../runtime/service.js';
-import { ApiError } from '../obs/errors.js';
+import type { Database } from '../db/database.js';
+import { ApiError } from '../shared/errors.js';
+import { equalSecret } from '../shared/http.js';
+
+export interface AdminSessionContext {
+  config: {
+    server: {
+      admin_token: string | null;
+      admin_origin: string | null;
+    };
+  };
+  db: Database;
+}
 
 const lifetime = 12 * 60 * 60 * 1000;
 const cookieName = 'mfai_admin';
@@ -16,7 +22,7 @@ export class AdminSessions {
     string,
     { count: number; until: number }
   >();
-  constructor(private readonly service: Service) {}
+  constructor(private readonly service: AdminSessionContext) {}
   private token(request: FastifyRequest): string {
     return (
       (request.headers.cookie ?? '')
@@ -52,11 +58,7 @@ export class AdminSessions {
     return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${this.origin(request).startsWith('https:') ? '; Secure' : ''}`;
   }
   private validSecret(value: string): boolean {
-    const digest = (s: string) => createHash('sha256').update(s).digest();
-    return timingSafeEqual(
-      digest(value),
-      digest(this.service.config.server.admin_token!),
-    );
+    return equalSecret(value, this.service.config.server.admin_token!);
   }
   authorize(request: FastifyRequest): void {
     const bearer = request.headers.authorization;

@@ -4,24 +4,21 @@ import {
   generationSnapshot,
   retrySnapshot,
 } from '../config/snapshots.js';
-import { evaluateScope } from '../config/scope.js';
+import {
+  evaluateScope,
+  type Admission,
+  type AdmissionPlan,
+  type BackfillPayload,
+  type CompactEntry,
+  type FeatureKind,
+  type GeneratePayload,
+} from '../shared/contracts/index.js';
 import { translationEligibility } from '../features/translation/index.js';
 import { summaryEligibility } from '../features/summary/index.js';
-import type { Admission, CompactEntry, Repository } from '../db/repository.js';
-import type {
-  BackfillPayload,
-  FeatureKind,
-  GeneratePayload,
-  RetryPolicy,
-} from '../db/documents.js';
-import { ApiError } from '../obs/errors.js';
+import type { Repository } from '../db/repository.js';
+import { ApiError } from '../shared/errors.js';
 
-export interface AdmissionPlan {
-  decisions: Admission[];
-  payload: GeneratePayload | null;
-  retry: RetryPolicy;
-  outcomes: Partial<Record<FeatureKind, string>>;
-}
+export type { AdmissionPlan } from '../shared/contracts/index.js';
 function continuedPayload(
   due: FeatureKind[],
   specs: ReturnType<typeof backfillSpecs>,

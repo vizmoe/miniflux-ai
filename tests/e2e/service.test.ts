@@ -12,7 +12,7 @@ import { retrySnapshot } from '../../src/config/snapshots.js';
 import {
   MINIFLUX_SUPPORTED_VERSION,
   MINIFLUX_VERSION_PROBE_TTL,
-} from '../../src/config/constants.js';
+} from '../../src/shared/constants.js';
 import type {
   Scopes as ScopeView,
   Model as ModelView,

@@ -9,13 +9,13 @@ import {
 } from '../../ai/text.js';
 import { overviewResponseSchema, parseTopLevel } from '../../ai/protocol.js';
 import type { Envelope, Overview, PreparedItem } from '../../ai/protocol.js';
-import type { DigestSnapshot } from '../../db/documents.js';
+import type { DigestSnapshot } from '../../shared/contracts/index.js';
 import type { DigestRun, DigestWindow } from '../../db/digest.js';
 import type { Entry } from '../../db/schema.js';
-import type { WorkOrder } from '../../runtime/concurrency.js';
+import type { WorkOrder } from '../../shared/concurrency.js';
 import { countContentUnits } from '../../html/units.js';
-import { MAX_SPLIT_DEPTH } from '../../config/constants.js';
-import { WorkError } from '../../obs/errors.js';
+import { MAX_SPLIT_DEPTH } from '../../shared/constants.js';
+import { WorkError } from '../../shared/errors.js';
 
 const prose = z
   .string()

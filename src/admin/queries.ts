@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Database } from '../db/database.js';
 import type { Entry } from '../db/schema.js';
+import { FEATURE_STATES, TASK_STATES } from '../shared/constants.js';
 
 export interface EntryListItem extends Pick<
   Entry,
@@ -19,18 +20,10 @@ export interface EntryListItem extends Pick<
   render_status: string;
 }
 
-const states = [
-  'scheduled',
-  'pending',
-  'processing',
-  'ready',
-  'skipped',
-  'failed',
-] as const;
 export function dashboard(db: Database, now = Date.now()) {
   const features = {
-    translation: Object.fromEntries(states.map((s) => [s, 0])),
-    summary: Object.fromEntries(states.map((s) => [s, 0])),
+    translation: Object.fromEntries(FEATURE_STATES.map((s) => [s, 0])),
+    summary: Object.fromEntries(FEATURE_STATES.map((s) => [s, 0])),
   };
   for (const row of db.all<{
     kind: 'translation' | 'summary';
@@ -40,9 +33,7 @@ export function dashboard(db: Database, now = Date.now()) {
     'SELECT kind,state,count(*) AS count FROM entry_feature_states GROUP BY kind,state',
   ))
     features[row.kind][row.state] = row.count;
-  const tasks = Object.fromEntries(
-    ['pending', 'leased', 'done', 'dead'].map((s) => [s, 0]),
-  );
+  const tasks = Object.fromEntries(TASK_STATES.map((s) => [s, 0]));
   for (const row of db.all<{ state: string; count: number }>(
     'SELECT state,count(*) AS count FROM tasks GROUP BY state',
   ))
@@ -99,7 +90,7 @@ export function listEntries(db: Database, input: unknown) {
   const query = z
     .object({
       q: z.string().trim().max(200).optional(),
-      state: z.enum(states).optional(),
+      state: z.enum(FEATURE_STATES).optional(),
       feature: z.enum(['translation', 'summary']).default('translation'),
       before_id: z.coerce.number().pipe(z.int().positive()).optional(),
       limit: z.coerce.number().pipe(z.int().min(1).max(100)).default(30),

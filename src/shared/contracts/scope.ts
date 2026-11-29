@@ -1,6 +1,10 @@
 import { z } from 'zod';
-import { nonempty, nonnegative, safeId } from './primitives.js';
-import type { Config } from './index.js';
+import {
+  canonicalJson,
+  nonempty,
+  nonemptyUniqueIds,
+  nonnegative,
+} from '../primitives.js';
 
 const regex = z.string().refine((value) => {
   try {
@@ -10,10 +14,7 @@ const regex = z.string().refine((value) => {
     return false;
   }
 });
-const ids = z
-  .array(safeId)
-  .nonempty()
-  .transform((v) => [...new Set(v)].sort((a, b) => a - b));
+
 export const primarySubtag = z
   .string()
   .regex(/^[A-Za-z]{2,8}$/)
@@ -26,10 +27,11 @@ export const primarySubtag = z
     }
   })
   .transform((v) => v.toLowerCase());
+
 export const scopeMatchSchema = z
   .object({
-    feed_ids: ids.optional(),
-    category_ids: ids.optional(),
+    feed_ids: nonemptyUniqueIds.optional(),
+    category_ids: nonemptyUniqueIds.optional(),
     feed_url_regex: regex.optional(),
     site_url_regex: regex.optional(),
     entry_url_regex: regex.optional(),
@@ -44,6 +46,7 @@ export const scopeMatchSchema = z
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0);
+
 export const scopeSchema = z
   .object({
     fallback_action: z.enum(['allow', 'deny']).prefault('allow'),
@@ -61,25 +64,38 @@ export const scopeSchema = z
   })
   .strict()
   .refine((v) => new Set(v.rules.map((r) => r.name)).size === v.rules.length);
+
+export const durableScopeSchema = z
+  .object({
+    fallback_action: z.enum(['allow', 'deny']),
+    rules: z.array(
+      z
+        .object({
+          name: nonempty,
+          action: z.enum(['allow', 'deny']),
+          match: z
+            .unknown()
+            .superRefine((value, ctx) => {
+              const parsed = scopeMatchSchema.safeParse(value);
+              if (
+                !parsed.success ||
+                canonicalJson(value) !== canonicalJson(parsed.data)
+              )
+                ctx.addIssue({
+                  code: 'custom',
+                  message: 'noncanonical_scope_match',
+                });
+            })
+            .pipe(scopeMatchSchema),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .refine((v) => new Set(v.rules.map((r) => r.name)).size === v.rules.length);
+
 export type Scope = z.infer<typeof scopeSchema>;
-export function scopeLocation(config: Config, target: string) {
-  if (target === 'translation' || target === 'summary')
-    return {
-      owner: config.features[target],
-      path: ['features', target, 'scope'] as Array<string | number>,
-    };
-  if (!target.startsWith('digest:')) return undefined;
-  const index = config.features.digest.jobs.findIndex(
-    (job) => job.id === target.slice('digest:'.length),
-  );
-  if (index < 0) return undefined;
-  return {
-    owner: config.features.digest.jobs[index]!,
-    path: ['features', 'digest', 'jobs', index, 'scope'] as Array<
-      string | number
-    >,
-  };
-}
+
 export interface ScopeEntry {
   feed_id: number;
   category_id: number;

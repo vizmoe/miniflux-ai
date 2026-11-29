@@ -1,15 +1,17 @@
-import { MINIFLUX_SUPPORTED_VERSION } from '../config/constants.js';
+import { MINIFLUX_SUPPORTED_VERSION } from '../shared/constants.js';
 import type { YamlConfiguration } from '../config/store.js';
 import { ModelSettings } from '../admin/model.js';
 import { ScopeSettings } from '../admin/scopes.js';
-import { durationMs } from '../config/primitives.js';
+import { durationMs } from '../shared/primitives.js';
 import { Database } from '../db/database.js';
 import { Repository } from '../db/repository.js';
 import { DigestRepository } from '../db/digest.js';
-import { generatePayloadSchema } from '../db/documents.js';
-import type { FeatureKind } from '../db/documents.js';
+import {
+  generatePayloadSchema,
+  type FeatureKind,
+} from '../shared/contracts/index.js';
 import { MinifluxClient } from '../miniflux/client.js';
-import type { Fetch } from '../miniflux/client.js';
+import type { Fetch } from '../shared/http.js';
 import { BindingController } from '../miniflux/binding.js';
 import { AiClient } from '../ai/client.js';
 import { ArtifactGenerator } from '../generation/index.js';
@@ -30,7 +32,7 @@ import {
   extractTranslationBlocks,
 } from '../html/blocks.js';
 import { parseSource } from '../html/dom.js';
-import { EntryLock } from './concurrency.js';
+import { EntryLock } from '../shared/concurrency.js';
 import { AdmissionPolicy } from './admission.js';
 import { EntryRecovery } from './recovery.js';
 import { Ingest } from '../ingest/index.js';
@@ -38,7 +40,7 @@ import { Queue } from '../queue/index.js';
 import { Scheduler } from '../scheduler/index.js';
 import { Metrics, createLogger } from '../obs/index.js';
 import type { SafeLogger } from '../obs/index.js';
-import { ApiError, safeWorkError } from '../obs/errors.js';
+import { ApiError, safeWorkError } from '../shared/errors.js';
 
 export async function createService(
   configuration: YamlConfiguration,

@@ -5,23 +5,23 @@ import {
   ENTRY_RECOVERY_BATCH_SIZE,
   ENTRY_RECOVERY_RECHECK_MS,
   LANGUAGE_REVIEW_BATCH_TIMEOUT_MS,
-} from '../config/constants.js';
+} from '../shared/constants.js';
 import { aiSnapshot, retrySnapshot } from '../config/snapshots.js';
-import { safeId } from '../config/primitives.js';
+import { safeId } from '../shared/primitives.js';
 import type { Repository } from '../db/repository.js';
 import type { Entry } from '../db/schema.js';
 import type { MinifluxClient, StoredEntry } from '../miniflux/client.js';
 import type { MinifluxSourceReader } from '../source/index.js';
 import { assertSourceCurrent } from '../source/index.js';
-import type { LastError } from '../db/documents.js';
+import type { LastError } from '../shared/contracts/index.js';
 import { BlockPlanMismatch, compose } from '../html/composition.js';
 import { extractSemanticBlocks } from '../html/blocks.js';
 import { parseSource } from '../html/dom.js';
 import { canonicalSanitizerTree } from '../html/minifluxSanitizer.js';
 import type { LanguageAnalyzer } from '../lang/review.js';
-import { ApiError, safeWorkError } from '../obs/errors.js';
+import { ApiError, safeWorkError } from '../shared/errors.js';
 import type { AdmissionPolicy } from './admission.js';
-import type { EntryLock } from './concurrency.js';
+import type { EntryLock } from '../shared/concurrency.js';
 
 const storedSchema = z.object({
   id: safeId,
