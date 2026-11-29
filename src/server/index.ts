@@ -1,40 +1,35 @@
-import {
-  createHash,
-  createHmac,
-  randomUUID,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
 import { AdminSessions } from '../admin/session.js';
 import { registerConsole } from '../admin/assets.js';
 import { dashboard, listEntries } from '../admin/queries.js';
 import { z } from 'zod';
-import { DIGEST_JOB_ID_PATTERN } from '../config/constants.js';
+import {
+  DIGEST_JOB_ID_PATTERN,
+  TASK_STATES,
+  TASK_TYPES,
+} from '../shared/constants.js';
 import { backfillSpecs } from '../config/snapshots.js';
 import {
+  nonemptyUniqueIds,
   nonnegative,
   parseInstant,
   positive,
   safeId,
   validDate,
-} from '../config/primitives.js';
-import { evaluateScope } from '../config/scope.js';
-import type { ScopeEntry } from '../config/scope.js';
+} from '../shared/primitives.js';
 import {
   backfillPayloadSchema,
   emptyBackfillProgress,
+  evaluateScope,
   featureKind,
-} from '../db/documents.js';
+  type ScopeEntry,
+} from '../shared/contracts/index.js';
 import { provisioningAtom } from '../features/digest/render.js';
 import type { Service } from '../runtime/service.js';
-import { ApiError, WorkError } from '../obs/errors.js';
+import { ApiError, WorkError } from '../shared/errors.js';
+export { equalSecret } from '../shared/http.js';
 
-export function equalSecret(a: string, b: string): boolean {
-  return timingSafeEqual(
-    createHash('sha256').update(a).digest(),
-    createHash('sha256').update(b).digest(),
-  );
-}
 export function validSignature(
   body: Buffer,
   supplied: unknown,
@@ -54,16 +49,12 @@ const featureSelection = z
   .transform((v) =>
     (['translation', 'summary'] as const).filter((k) => v.includes(k)),
   );
-const idArray = z
-  .array(safeId)
-  .nonempty()
-  .transform((ids) => [...new Set(ids)].sort((a, b) => a - b));
 const backfillRequest = z
   .object({
     since: z.string().optional(),
     until: z.string().optional(),
-    feed_ids: idArray.optional(),
-    category_ids: idArray.optional(),
+    feed_ids: nonemptyUniqueIds.optional(),
+    category_ids: nonemptyUniqueIds.optional(),
     limit: positive,
     features: featureSelection,
     dry_run: z.boolean(),
@@ -377,15 +368,8 @@ export function buildServer(service: Service) {
         admin.get('/tasks', async (request) => {
           const filter = z
             .object({
-              state: z.enum(['pending', 'leased', 'done', 'dead']).optional(),
-              type: z
-                .enum([
-                  'generate_artifacts',
-                  'render',
-                  'digest',
-                  'ingest_backfill',
-                ])
-                .optional(),
+              state: z.enum(TASK_STATES).optional(),
+              type: z.enum(TASK_TYPES).optional(),
               entry_id: z.coerce.number().pipe(safeId).optional(),
               limit: z.coerce.number().int().min(1).max(1000).optional(),
               before_id: z.coerce.number().pipe(safeId).optional(),

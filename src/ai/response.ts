@@ -1,4 +1,4 @@
-import { WorkError } from '../obs/errors.js';
+import { WorkError } from '../shared/errors.js';
 
 const invalid = () =>
   new WorkError('ai_invalid_response', 'invalid_response', true);

@@ -10,9 +10,9 @@ import {
   normalizeBaseUrl,
   parseInstant,
   templateParts,
-} from '../src/config/primitives.js';
+} from '../src/shared/primitives.js';
 import { DEFAULT_PROMPTS } from '../src/config/prompts.js';
-import { evaluateScope, scopeSchema } from '../src/config/scope.js';
+import { evaluateScope, scopeSchema } from '../src/shared/contracts/index.js';
 import { compact, config, fixtureValues } from './helpers.js';
 
 describe('configuration contract', () => {

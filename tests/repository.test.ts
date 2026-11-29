@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Database } from '../src/db/database.js';
 import { backoff, type ArtifactInput } from '../src/db/repository.js';
-import { WorkError } from '../src/obs/errors.js';
+import { WorkError } from '../src/shared/errors.js';
 import {
   generationSnapshot,
   backfillSpecs,
   retrySnapshot,
   digestSnapshot,
 } from '../src/config/snapshots.js';
-import * as D from '../src/db/documents.js';
-import { artifactStats } from '../src/ai/stats.js';
+import * as D from '../src/shared/contracts/index.js';
+import { artifactStats } from '../src/shared/stats.js';
 import { config, compact, temporaryRepository } from './helpers.js';
 
 const fixtures: ReturnType<typeof temporaryRepository>[] = [];

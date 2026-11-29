@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { Config } from '../config/index.js';
-import { nonempty, safeId } from '../config/primitives.js';
-import { RequestLimiter } from '../runtime/concurrency.js';
-import { WorkError, upstreamRequestId } from '../obs/errors.js';
+import { nonempty, safeId } from '../shared/primitives.js';
+import { RequestLimiter } from '../shared/concurrency.js';
+import { WorkError } from '../shared/errors.js';
+import { retryAfter, upstreamRequestId, type Fetch } from '../shared/http.js';
 
 const categorySchema = z.object({ id: safeId, title: nonempty });
 export const feedSchema = z.object({
@@ -20,14 +21,6 @@ const entrySchema = z.object({
   content: z.string(),
 });
 export type StoredEntry = z.infer<typeof entrySchema>;
-export type Fetch = typeof globalThis.fetch;
-export function retryAfter(value: string | null, now = Date.now()): number {
-  if (!value) return 0;
-  if (/^\d+(?:\.\d+)?$/.test(value))
-    return Math.min(Number(value) * 1000, Number.MAX_SAFE_INTEGER - now);
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.max(0, date - now) : 0;
-}
 function failureKind(
   status: number,
   body: unknown,

@@ -1,11 +1,11 @@
 import type { AiConfiguration, AiProvider } from '../config/index.js';
 import { ProviderPool } from './providers.js';
-import type { AiExecution, AiOperation } from '../db/documents.js';
-import type { WorkOrder } from '../runtime/concurrency.js';
-import { PrioritySemaphore } from '../runtime/concurrency.js';
-import { WorkError, upstreamRequestId } from '../obs/errors.js';
-import { retryAfter } from '../miniflux/client.js';
-import type { Fetch } from '../miniflux/client.js';
+import type { AiExecution, AiOperation } from '../shared/contracts/index.js';
+import type { WorkOrder } from '../shared/concurrency.js';
+import { PrioritySemaphore } from '../shared/concurrency.js';
+import { WorkError } from '../shared/errors.js';
+import { retryAfter, upstreamRequestId, type Fetch } from '../shared/http.js';
+import type { CallStat } from '../shared/stats.js';
 import {
   parseEnvelope,
   parseTopLevel,
@@ -14,19 +14,7 @@ import {
 import type { Envelope } from './protocol.js';
 import { readCompletion } from './response.js';
 
-export interface CallStat {
-  provider_id: string;
-  model: string;
-  operation: AiOperation;
-  duration_ms: number;
-  finish_reason: 'stop' | 'length' | 'content_filter' | 'other' | 'missing';
-  usage: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-  } | null;
-  outcome: 'succeeded' | 'failed';
-}
+export type { CallStat } from '../shared/stats.js';
 const overflowCodes = new Set([
   'context_length_exceeded',
   'context_window_exceeded',

@@ -6,12 +6,12 @@ import { parseConfig } from '../src/config/index.js';
 import {
   MINIFLUX_SUPPORTED_VERSION,
   MINIFLUX_VERSION_PROBE_TTL,
-} from '../src/config/constants.js';
+} from '../src/shared/constants.js';
 import { Database } from '../src/db/database.js';
 import { Repository } from '../src/db/repository.js';
 import { BindingController } from '../src/miniflux/binding.js';
 import { MinifluxClient } from '../src/miniflux/client.js';
-import { WorkError } from '../src/obs/errors.js';
+import { WorkError } from '../src/shared/errors.js';
 
 const config = parseConfig(
   'miniflux:\n  base_url: https://miniflux.example.test\n  api_key: binding-test-api-key\nserver:\n  admin_token: binding-test-admin-token\ningestion:\n  webhook:\n    enabled: false\n',

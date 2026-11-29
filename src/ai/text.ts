@@ -1,6 +1,6 @@
 import { normalizeText } from '../html/units.js';
 import { hasFormattingControls } from '../html/inline.js';
-import { absoluteUrlSpans, trimTrailingCharacters } from '../runtime/text.js';
+import { absoluteUrlSpans, trimTrailingCharacters } from '../shared/text.js';
 
 export const plainText = (value: unknown): value is string =>
   typeof value === 'string' &&

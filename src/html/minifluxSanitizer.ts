@@ -1,5 +1,5 @@
 import { canonicalTree, isElement, parseSource } from './dom.js';
-import { trimTrailingCharacters } from '../runtime/text.js';
+import { trimTrailingCharacters } from '../shared/text.js';
 
 // Sanitizer data adapted from Miniflux; Copyright The Miniflux Authors.
 // Apache-2.0; see THIRD_PARTY_NOTICES.md and licenses/Miniflux-Apache-2.0.txt.

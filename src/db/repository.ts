@@ -1,22 +1,18 @@
-import { mergeDigestStats } from '../ai/stats.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import {
-  canonicalJson,
-  nonempty,
-  nonnegative,
-  safeId,
-  timestamp,
-} from '../config/primitives.js';
+import { mergeDigestStats } from '../shared/stats.js';
+import { canonicalJson, safeId } from '../shared/primitives.js';
 import {
   ARTIFACT_MARKER_TOKEN_BYTES,
   FOREGROUND_RESERVED_SLOTS,
-} from '../config/constants.js';
-import { ApiError, LeaseLost, WorkError } from '../obs/errors.js';
+  TASK_STATES,
+} from '../shared/constants.js';
+import { ApiError, LeaseLost, WorkError } from '../shared/errors.js';
 import {
   artifactStatsSchema,
   backfillProgressSchema,
   bindingSchema,
+  compactEntrySchema,
   cursorSchema,
   digestPayloadSchema,
   digestStatsSchema,
@@ -28,49 +24,36 @@ import {
   taskSchemas,
   translationArtifactSchema,
   translationRenderSchema,
-} from './documents.js';
+} from '../shared/contracts/index.js';
 import type {
-  ArtifactStats,
+  Admission,
+  Artifact,
+  ArtifactInput,
   BackfillProgress,
   Binding,
+  CompactEntry,
   DigestStats,
   FeatureKind,
   GeneratePayload,
   LastError,
+  RequeueReason,
   RetryPolicy,
   SummaryPayload,
   TaskPayload,
   TaskType,
-  TranslationPayload,
-} from './documents.js';
+} from '../shared/contracts/index.js';
 import type { Entry, FeatureState, tasks, artifacts } from './schema.js';
 import type { Database } from './database.js';
 
-export const compactEntrySchema = z
-  .object({
-    entry_id: safeId,
-    feed_id: safeId,
-    category_id: safeId,
-    entry_url: z.string(),
-    published_at: timestamp,
-    source_author: z.string(),
-    source_feed_title: nonempty,
-    source_feed_url: nonempty,
-    source_feed_site_url: z.string(),
-    source_category_title: nonempty,
-    source_title: z.string(),
-    source_content_units: nonnegative,
-    primary_language: z
-      .string()
-      .regex(/^[a-z]{2,8}$/)
-      .nullable(),
-    language_confidence: z.number().min(0).max(1).nullable(),
-  })
-  .strict()
-  .refine(
-    (v) => (v.primary_language === null) === (v.language_confidence === null),
-  );
-export type CompactEntry = z.infer<typeof compactEntrySchema>;
+export { compactEntrySchema } from '../shared/contracts/index.js';
+export type {
+  Admission,
+  Artifact,
+  ArtifactInput,
+  CompactEntry,
+  RequeueReason,
+} from '../shared/contracts/index.js';
+
 type TaskRow = typeof tasks.$inferSelect;
 export type Task = Omit<
   TaskRow,
@@ -80,41 +63,9 @@ export type Task = Omit<
   payload: TaskPayload;
   progress: BackfillProgress | null;
   last_error: LastError | null;
-  state: 'pending' | 'leased' | 'done' | 'dead';
+  state: (typeof TASK_STATES)[number];
 };
 type ArtifactRow = typeof artifacts.$inferSelect;
-type ArtifactBase = Omit<
-  ArtifactRow,
-  'kind' | 'payload' | 'render_spec' | 'ai_stats'
-> & { ai_stats: ArtifactStats };
-export type Artifact = ArtifactBase &
-  (
-    | {
-        kind: 'translation';
-        payload: TranslationPayload;
-        render_spec: z.infer<typeof translationRenderSchema>;
-      }
-    | {
-        kind: 'summary';
-        payload: SummaryPayload;
-        render_spec: z.infer<typeof summaryRenderSchema>;
-      }
-  );
-export type ArtifactInput = Artifact extends infer T
-  ? T extends Artifact
-    ? Omit<T, 'id' | 'entry_id' | 'marker_token' | 'created_at'>
-    : never
-  : never;
-export type Admission = {
-  kind: FeatureKind;
-  state: 'pending' | 'scheduled' | 'skipped';
-  skip_reason: string | null;
-};
-export type RequeueReason = {
-  code: string;
-  reason?: string;
-  feature?: FeatureKind;
-};
 
 export function backoff(
   policy: RetryPolicy,

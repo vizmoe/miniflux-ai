@@ -1,4 +1,4 @@
-import { absoluteUrlSpans } from '../runtime/text.js';
+import { absoluteUrlSpans } from '../shared/text.js';
 
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const words = new Intl.Segmenter('en', { granularity: 'word' });

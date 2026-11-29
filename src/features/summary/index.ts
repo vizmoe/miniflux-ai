@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { displayText, absoluteUrls } from '../../ai/text.js';
 import { countContentUnits } from '../../html/units.js';
-import type { SummaryWork } from '../../db/documents.js';
-import { summaryArtifactSchema } from '../../db/documents.js';
+import type { SummaryWork } from '../../shared/contracts/index.js';
+import { summaryArtifactSchema } from '../../shared/contracts/index.js';
 import type { SummarySpecification } from '../../generation/types.js';
 
 export const summaryEligibility = (

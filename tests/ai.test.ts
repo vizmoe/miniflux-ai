@@ -7,7 +7,7 @@ import type { Envelope } from '../src/ai/protocol.js';
 import { ArtifactGenerator } from '../src/generation/index.js';
 import { translationSpecification } from '../src/features/translation/index.js';
 import { summarySpecification } from '../src/features/summary/index.js';
-import { artifactStats, digestStats } from '../src/ai/stats.js';
+import { artifactStats, digestStats } from '../src/shared/stats.js';
 import {
   absoluteUrls,
   halves,

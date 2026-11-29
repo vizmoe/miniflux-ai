@@ -2,14 +2,14 @@ import {
   canonicalJson,
   durationMs,
   normalizeBaseUrl,
-} from '../../config/primitives.js';
+} from '../../shared/primitives.js';
 import { digestSnapshot } from '../../config/snapshots.js';
 import type { Config } from '../../config/index.js';
 import type { DigestRepository } from '../../db/digest.js';
 import { feedPath } from '../../db/digest.js';
 import type { Repository, Task } from '../../db/repository.js';
 import { backoff } from '../../db/repository.js';
-import { digestPayloadSchema } from '../../db/documents.js';
+import { digestPayloadSchema } from '../../shared/contracts/index.js';
 import type { FeedRecord } from '../../db/schema.js';
 import type { MinifluxClient, Feed } from '../../miniflux/client.js';
 import type { BindingController } from '../../miniflux/binding.js';
@@ -19,8 +19,8 @@ import type { DigestGenerator } from './generation.js';
 import { renderDigest } from './render.js';
 import { extractSemanticBlocks } from '../../html/blocks.js';
 import { parseSource } from '../../html/dom.js';
-import { digestStats } from '../../ai/stats.js';
-import { ApiError, WorkError } from '../../obs/errors.js';
+import { digestStats } from '../../shared/stats.js';
+import { ApiError, WorkError } from '../../shared/errors.js';
 
 function feedFailure(error: unknown): string {
   if (error instanceof ApiError) return error.code;

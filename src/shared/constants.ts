@@ -5,6 +5,9 @@ export const MINIFLUX_VERSION_PROBE_TTL = 60_000;
 export const MINIFLUX_WEB_ENTRY_PATH_TEMPLATE =
   '/feed/{feed_id}/entry/{entry_id}';
 export const DIGEST_JOB_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+export const PARTITION_KEY_PATTERN = /^(all|category:[1-9]\d*)$/;
 export const DIGEST_ALL_ATOM_PATH_TEMPLATE = '/digest/feeds/{job_id}.xml';
 export const DIGEST_CATEGORY_ATOM_PATH_TEMPLATE =
   '/digest/feeds/{job_id}/categories/{category_id}.xml';
@@ -37,3 +40,27 @@ export const FOREGROUND_RESERVED_SLOTS = 1;
 export const ENTRY_RECOVERY_BATCH_SIZE = 100;
 export const ENTRY_RECOVERY_TICK_MS = 5_000;
 export const ENTRY_RECOVERY_RECHECK_MS = 300_000;
+
+export const FEATURE_STATES = [
+  'scheduled',
+  'pending',
+  'processing',
+  'ready',
+  'skipped',
+  'failed',
+] as const;
+export const TASK_STATES = ['pending', 'leased', 'done', 'dead'] as const;
+export const TASK_TYPES = [
+  'generate_artifacts',
+  'render',
+  'digest',
+  'ingest_backfill',
+] as const;
+export const RECOVERY_OUTCOMES = [
+  'unchanged',
+  'restored',
+  'regenerated',
+  'busy',
+  'missing',
+  'failed',
+] as const;

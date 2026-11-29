@@ -1,19 +1,19 @@
-import { MAX_SPLIT_DEPTH } from '../config/constants.js';
+import { MAX_SPLIT_DEPTH } from '../shared/constants.js';
 import { isOverflow } from '../ai/client.js';
 import type { AiClient, CallStat } from '../ai/client.js';
 import { parseTopLevel } from '../ai/protocol.js';
 import type { Envelope } from '../ai/protocol.js';
 import { halves, joinTranslation, splitSentences } from '../ai/text.js';
-import { artifactStats } from '../ai/stats.js';
+import { artifactStats } from '../shared/stats.js';
 import type {
   AiExecution,
   ArtifactStats,
   FeatureKind,
   SummaryPayload,
   TranslationPayload,
-} from '../db/documents.js';
-import type { WorkOrder } from '../runtime/concurrency.js';
-import { WorkError } from '../obs/errors.js';
+} from '../shared/contracts/index.js';
+import type { WorkOrder } from '../shared/concurrency.js';
+import { WorkError } from '../shared/errors.js';
 import type {
   GenerationSource,
   GenerationSpecifications,

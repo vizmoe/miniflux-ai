@@ -41,7 +41,7 @@ describe('untrusted text processing', () => {
       import assert from 'node:assert/strict';
       import { absoluteUrls } from './src/ai/text.ts';
       import { cleanLexical } from './src/html/units.ts';
-      import { normalizeBaseUrl } from './src/config/primitives.ts';
+      import { normalizeBaseUrl } from './src/shared/primitives.ts';
       import { sanitize } from './src/html/minifluxSanitizer.ts';
       import { parseSource } from './src/html/dom.ts';
       ${assertion};

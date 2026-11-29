@@ -5,8 +5,8 @@ import {
   parseConfig,
   redactConfig,
 } from '../src/config/index.js';
-import { expandTemplate, parseInstant } from '../src/config/primitives.js';
-import { evaluateScope, scopeSchema } from '../src/config/scope.js';
+import { expandTemplate, parseInstant } from '../src/shared/primitives.js';
+import { evaluateScope, scopeSchema } from '../src/shared/contracts/index.js';
 
 const input = {
   miniflux: {

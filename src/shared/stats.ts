@@ -2,13 +2,25 @@ import {
   artifactStatsSchema,
   digestStatsSchema,
   zeroDigestStats,
-} from '../db/documents.js';
-import type {
-  CurrentDigestStats,
-  DigestStats,
-  ProviderStats,
-} from '../db/documents.js';
-import type { CallStat } from './client.js';
+  type AiOperation,
+  type CurrentDigestStats,
+  type DigestStats,
+  type ProviderStats,
+} from './contracts/artifacts.js';
+
+export interface CallStat {
+  provider_id: string;
+  model: string;
+  operation: AiOperation;
+  duration_ms: number;
+  finish_reason: 'stop' | 'length' | 'content_filter' | 'other' | 'missing';
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  } | null;
+  outcome: 'succeeded' | 'failed';
+}
 
 type Totals = Pick<
   CurrentDigestStats,

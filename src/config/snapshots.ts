@@ -1,5 +1,5 @@
 import type { Config, DigestJob } from './index.js';
-import { durationMs, languageIdentity } from './primitives.js';
+import { durationMs, languageIdentity } from '../shared/primitives.js';
 import type {
   AiExecution,
   BackfillPayload,
@@ -7,7 +7,7 @@ import type {
   FeatureKind,
   GeneratePayload,
   RetryPolicy,
-} from '../db/documents.js';
+} from '../shared/contracts/index.js';
 
 export const retrySnapshot = (c: Config): RetryPolicy => ({
   initial_delay_ms: durationMs(c.queue.retry.initial_delay),

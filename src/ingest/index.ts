@@ -2,9 +2,9 @@ import { z } from 'zod';
 import {
   LANGUAGE_REVIEW_BATCH_TIMEOUT_MS,
   WEBHOOK_FEED_RESOLUTION_BUDGET,
-} from '../config/constants.js';
+} from '../shared/constants.js';
 import { aiSnapshot } from '../config/snapshots.js';
-import { nonempty, parseInstant, safeId } from '../config/primitives.js';
+import { nonempty, parseInstant, safeId } from '../shared/primitives.js';
 import { extractSemanticBlocks } from '../html/blocks.js';
 import { parseSource } from '../html/dom.js';
 import { markerShapedIdCount } from '../html/ownership.js';
@@ -13,18 +13,37 @@ import type { Config } from '../config/index.js';
 import type { MinifluxClient } from '../miniflux/client.js';
 import type { LanguageAnalyzer, LanguageEvidence } from '../lang/review.js';
 import type { ArticleLanguageFacts } from '../lang/index.js';
-import type {
-  AiExecution,
-  BackfillPayload,
-  BackfillProgress,
-} from '../db/documents.js';
-import type { AdmissionPlan, AdmissionPolicy } from '../runtime/admission.js';
-import type { CompactEntry, Repository, Task } from '../db/repository.js';
 import {
   backfillPayloadSchema,
   backfillProgressSchema,
-} from '../db/documents.js';
-import { ApiError, WorkError } from '../obs/errors.js';
+  type AdmissionPlan,
+  type AiExecution,
+  type BackfillPayload,
+  type BackfillProgress,
+  type CompactEntry,
+  type FeatureKind,
+} from '../shared/contracts/index.js';
+import type { Repository, Task } from '../db/repository.js';
+import { ApiError, WorkError } from '../shared/errors.js';
+
+export interface AdmissionPlanner {
+  plan(
+    entry: CompactEntry,
+    blockCount: number,
+    requested?: FeatureKind[],
+    options?: {
+      continuation?: BackfillPayload;
+      force?: boolean;
+      ignoreScope?: boolean;
+    },
+  ): AdmissionPlan;
+  apply(
+    repository: Repository,
+    entryId: number,
+    plan: AdmissionPlan,
+    onlyMissing?: boolean,
+  ): boolean;
+}
 
 export type RejectionReason =
   | 'entry_metadata_invalid'
@@ -77,7 +96,7 @@ export class Ingest {
     private readonly repository: Repository,
     private readonly client: MinifluxClient,
     private readonly detector: LanguageAnalyzer,
-    private readonly admission: AdmissionPolicy,
+    private readonly admission: AdmissionPlanner,
     private readonly config: Config,
     private readonly gate: () => boolean,
     private readonly observe: (

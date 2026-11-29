@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AiConfiguration, AiProvider } from '../config/index.js';
-import { durationMs } from '../config/primitives.js';
-import { WorkError } from '../obs/errors.js';
+import { durationMs } from '../shared/primitives.js';
+import { WorkError } from '../shared/errors.js';
 
 type Health = {
   fingerprint: string;

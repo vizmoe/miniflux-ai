@@ -18,9 +18,9 @@ import {
   translationSpecification,
   inspectTranslation,
 } from '../src/features/translation/index.js';
-import { translationArtifactSchema } from '../src/db/documents.js';
-import { artifactStats } from '../src/ai/stats.js';
-import type { TranslationArtifact } from '../src/db/types.js';
+import { translationArtifactSchema } from '../src/shared/contracts/index.js';
+import { artifactStats } from '../src/shared/stats.js';
+import type { TranslationArtifact } from '../src/shared/contracts/index.js';
 
 const surge = readFileSync(
   new URL('./fixtures/telegram-surge.html', import.meta.url),

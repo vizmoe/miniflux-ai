@@ -1,9 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Repository, Task } from '../db/repository.js';
-import type { TaskType } from '../db/documents.js';
-import { digestStats } from '../ai/stats.js';
-import type { CallStat } from '../ai/client.js';
-import { LeaseLost, safeWorkError, WorkError } from '../obs/errors.js';
+import type { TaskType } from '../shared/contracts/index.js';
+import { digestStats, type CallStat } from '../shared/stats.js';
+import { LeaseLost, safeWorkError, WorkError } from '../shared/errors.js';
 
 export interface TaskContext {
   signal: AbortSignal;

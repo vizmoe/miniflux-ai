@@ -1,10 +1,10 @@
 import {
   MINIFLUX_SUPPORTED_VERSION,
   MINIFLUX_VERSION_PROBE_TTL,
-} from '../config/constants.js';
-import { normalizeBaseUrl } from '../config/primitives.js';
-import { ApiError, WorkError } from '../obs/errors.js';
-import type { Repository } from '../db/repository.js';
+} from '../shared/constants.js';
+import { normalizeBaseUrl } from '../shared/primitives.js';
+import { ApiError, WorkError } from '../shared/errors.js';
+import type { Binding, BindingStore } from '../shared/contracts/index.js';
 import type { MinifluxClient } from './client.js';
 
 export interface CoreStatus {
@@ -25,7 +25,7 @@ export class BindingController {
   private stopped = false;
   private readonly controller = new AbortController();
   constructor(
-    private readonly repository: Repository,
+    private readonly repository: BindingStore,
     private readonly client: MinifluxClient,
     readonly baseUrl: string,
     private readonly recovered: () => void = () => {},
@@ -68,9 +68,7 @@ export class BindingController {
       );
     return version;
   }
-  private async verifyAccount(
-    stored: ReturnType<Repository['binding']>,
-  ): Promise<void> {
+  private async verifyAccount(stored: Binding | undefined): Promise<void> {
     const userId = await this.client.me(this.controller.signal);
     this.controller.signal.throwIfAborted();
     if (stored && stored.user_id !== userId)

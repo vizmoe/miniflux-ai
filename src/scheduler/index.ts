@@ -1,5 +1,5 @@
 import { Cron } from 'croner';
-import { ENTRY_RECOVERY_TICK_MS } from '../config/constants.js';
+import { ENTRY_RECOVERY_TICK_MS } from '../shared/constants.js';
 
 export interface SchedulerCallbacks {
   gate(): boolean;

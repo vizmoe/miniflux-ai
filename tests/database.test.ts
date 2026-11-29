@@ -11,9 +11,9 @@ import {
   retrySnapshot,
 } from '../src/config/snapshots.js';
 import { parseConfig } from '../src/config/index.js';
-import { emptyBackfillProgress } from '../src/db/documents.js';
-import { LeaseLost, WorkError } from '../src/obs/errors.js';
-import type { CompactEntry } from '../src/db/types.js';
+import { emptyBackfillProgress } from '../src/shared/contracts/index.js';
+import { LeaseLost, WorkError } from '../src/shared/errors.js';
+import type { CompactEntry } from '../src/shared/contracts/index.js';
 
 const config = parseConfig(
   'miniflux:\n  base_url: https://example.test\n  api_key: test-miniflux\nserver:\n  admin_token: test-admin\ningestion:\n  webhook:\n    enabled: false\n',

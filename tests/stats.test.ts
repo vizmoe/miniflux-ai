@@ -3,9 +3,9 @@ import {
   artifactStats,
   digestStats,
   mergeDigestStats,
-} from '../src/ai/stats.js';
-import { zeroDigestStats } from '../src/db/documents.js';
-import type { DigestStats } from '../src/db/types.js';
+} from '../src/shared/stats.js';
+import { zeroDigestStats } from '../src/shared/contracts/index.js';
+import type { DigestStats } from '../src/shared/contracts/index.js';
 import type { CallStat } from '../src/ai/client.js';
 
 const call: CallStat = {

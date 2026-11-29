@@ -6,10 +6,10 @@ import {
   redactConfig,
 } from '../config/index.js';
 import type { Config } from '../config/index.js';
-import { canonicalJson } from '../config/primitives.js';
+import { canonicalJson } from '../shared/primitives.js';
 import type { YamlConfiguration } from '../config/store.js';
 import type { AiClient } from '../ai/client.js';
-import { ApiError } from '../obs/errors.js';
+import { ApiError } from '../shared/errors.js';
 
 const updateSchema = z
   .object({

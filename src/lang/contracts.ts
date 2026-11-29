@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { languageIdentity } from '../config/primitives.js';
+import { languageIdentity } from '../shared/primitives.js';
 import { registeredLanguages } from './registry.js';
 
 /** Locale syntax alone accepts invented languages; require an IANA registration. */

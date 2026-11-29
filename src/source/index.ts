@@ -1,6 +1,6 @@
-import { WorkError } from '../obs/errors.js';
+import { WorkError } from '../shared/errors.js';
 import { createHash } from 'node:crypto';
-import { expandTemplate } from '../config/primitives.js';
+import { expandTemplate } from '../shared/primitives.js';
 import { parseSource } from '../html/dom.js';
 import {
   computeSourceIntegritySignature,

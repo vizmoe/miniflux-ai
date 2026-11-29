@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Artifact } from '../db/repository.js';
-import { expandTemplate } from '../config/primitives.js';
+import type { Artifact } from '../shared/contracts/index.js';
+import { expandTemplate } from '../shared/primitives.js';
 import { parseSource } from './dom.js';
 import { extractSemanticBlocks, extractTranslationBlocks } from './blocks.js';
 import {

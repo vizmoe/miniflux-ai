@@ -1,4 +1,7 @@
-import type { SummaryPayload, TranslationPayload } from '../db/documents.js';
+import type {
+  SummaryPayload,
+  TranslationPayload,
+} from '../shared/contracts/index.js';
 export interface GenerationSource {
   title: string;
   blocks: Array<{ id: string; text: string }>;

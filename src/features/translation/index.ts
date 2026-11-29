@@ -1,10 +1,10 @@
-import { languageIdentity } from '../../config/primitives.js';
+import { languageIdentity } from '../../shared/primitives.js';
 import { isUsableSourceTitle, normalizeText } from '../../html/units.js';
 import { displayText, plainText } from '../../ai/text.js';
 import type {
   TranslationWork,
   TranslationPayload,
-} from '../../db/documents.js';
+} from '../../shared/contracts/index.js';
 import type {
   GenerationSource,
   TranslationInspection,
