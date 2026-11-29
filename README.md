@@ -92,7 +92,7 @@ curl --fail-with-body "$MINIFLUX_AI_URL/admin/backfill" \
 
 Read `/admin/backfill/<task-id>` for progress. Repeat with `dry_run: false` to admit selected entries. Optional filters include `since`, `until`, `feed_ids` and `category_ids`; use complete ISO timestamps. A dry run may use AI for language review, but it does not admit entries or write generated content to Miniflux.
 
-Other operations include `GET /admin/entries`, `GET /admin/tasks`, `POST /admin/tasks/<id>/requeue`, `POST /admin/entries/<id>/reprocess?features=translation,summary`, `POST /admin/summaries/run`, and `POST /admin/recovery/run`. See [the server routes](src/server/index.ts) for exact request schemas and response codes. Reprocessing can make new model calls and change rendered content.
+Other operations include `GET /admin/entries`, `GET /admin/tasks`, `POST /admin/tasks/<id>/requeue`, `POST /admin/entries/<id>/reprocess?features=translation,summary`, `POST /admin/summaries/run`, and `POST /admin/recovery/run`. See [the server routes](src/server/routes/) for exact request schemas and response codes. Reprocessing can make new model calls and change rendered content.
 
 ### Daily digests
 
@@ -154,7 +154,7 @@ The scripts in [package.json](package.json) are the authoritative check and buil
 
 Tests use isolated temporary SQLite databases and controlled local Miniflux/AI HTTP fixtures. They do not prove compatibility with a live provider account or a running upstream Miniflux deployment. The container smoke test runs without an external network and checks non-root startup, health, browser assets, authentication, embedded source maps, clean shutdown and data persistence across restart. Coverage, browser screenshots and Playwright traces are generated into ignored artifact directories.
 
-Server code lives in `src/`, browser source in `admin/`, migrations in `drizzle/`, and tests in `tests/`. `pnpm build` recreates `dist/`, including browser assets, declaration files and source maps with embedded source text. Use `pnpm db:generate` after an intentional schema change and review the generated migration before applying it.
+Server code lives in `src/`, browser source in `admin/`, migrations in `drizzle/`, and tests in `tests/`. See [ARCHITECTURE.md](ARCHITECTURE.md) for the module layer topology, authority boundaries, compatibility grades, and executable architecture guards. `pnpm build` recreates `dist/`, including browser assets, declaration files and source maps with embedded source text. Use `pnpm db:generate` after an intentional schema change and review the generated migration before applying it.
 
 ## CI and image publishing
 
