@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { REQUEST_ID_PATTERN } from '../constants.js';
+import { nonempty } from '../primitives.js';
 
 const version = z.literal(1);
 
@@ -39,10 +40,7 @@ export const lastErrorSchema = z
     http_status: z.number().int().min(100).max(599).nullable(),
     retryable: z.boolean(),
     upstream_request_id: z.string().regex(REQUEST_ID_PATTERN).nullable(),
-    miniflux_version: z
-      .string()
-      .regex(/^\d+\.\d+\.\d+$/)
-      .nullable(),
+    miniflux_version: nonempty.nullable(),
     integrity_stage: z.enum(integrityStages).nullable(),
   })
   .strict()
@@ -50,7 +48,6 @@ export const lastErrorSchema = z
     v.code === 'render_integrity_failed'
       ? v.failure_class === 'integrity' &&
         !v.retryable &&
-        v.miniflux_version !== null &&
         v.integrity_stage !== null &&
         (v.integrity_stage !== 'pre_put_block_plan_join' ||
           (v.http_status === null && v.upstream_request_id === null))

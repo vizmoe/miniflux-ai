@@ -24,7 +24,7 @@ export class Renderer {
     private readonly source: SourceReader,
     private readonly client: Pick<MinifluxClient, 'updateEntry'>,
     private readonly lock: EntryLock,
-    private readonly version: () => string,
+    private readonly version: () => string | null,
     private readonly rendered: () => void = () => {},
   ) {}
   private fail(stage: LastError['integrity_stage']): never {

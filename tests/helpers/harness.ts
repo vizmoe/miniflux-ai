@@ -11,7 +11,6 @@ import { createService } from '../../src/runtime/service.js';
 import { buildServer } from '../../src/server/index.js';
 import { YamlConfiguration } from '../../src/config/store.js';
 import { sanitize } from '../../src/html/minifluxSanitizer.js';
-import { MINIFLUX_SUPPORTED_VERSION } from '../../src/shared/constants.js';
 import type { Operation } from '../../src/ai/protocol.js';
 
 export const adminToken = 'local-test-admin-token';
@@ -66,7 +65,10 @@ export async function startHarness(port = 0) {
   const imports: Record<string, unknown>[] = [];
   const aiOperations: string[] = [];
   const aiReplies = new Map<Operation, unknown[]>();
-  const upstreamState = { minifluxVersion: MINIFLUX_SUPPORTED_VERSION };
+  const upstreamState = {
+    minifluxVersion: '2.3.5',
+    minifluxUnavailable: false,
+  };
   const translatedBlocks = (blocks: { id: string; text: string }[]) =>
     blocks.map((block) => ({
       id: block.id,
@@ -95,7 +97,9 @@ export async function startHarness(port = 0) {
       response.end(JSON.stringify(value));
     };
     if (url.pathname === '/v1/version')
-      return send({ version: upstreamState.minifluxVersion });
+      return upstreamState.minifluxUnavailable
+        ? send({ error: 'unavailable' }, 503)
+        : send({ version: upstreamState.minifluxVersion });
     if (url.pathname === '/v1/me') return send({ id: 1 });
     if (url.pathname === '/v1/feeds') return send([feed, digestFeed]);
     if (url.pathname === '/v1/categories') return send([feed.category]);

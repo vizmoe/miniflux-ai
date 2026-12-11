@@ -143,17 +143,10 @@ export class MinifluxClient {
     return result.data;
   }
   async version(signal?: AbortSignal): Promise<string> {
-    const raw = this.decode(
-      z.object({ version: z.string() }),
+    return this.decode(
+      z.object({ version: nonempty }),
       await this.request('GET', '/v1/version', [200], undefined, signal),
-    ).version;
-    if (!/^\d+\.\d+\.\d+$/.test(raw))
-      throw new WorkError(
-        'miniflux_invalid_response',
-        'invalid_response',
-        true,
-      );
-    return raw;
+    ).version.trim();
   }
   async me(signal?: AbortSignal): Promise<number> {
     return this.decode(

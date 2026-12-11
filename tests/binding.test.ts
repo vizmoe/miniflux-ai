@@ -3,10 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseConfig } from '../src/config/index.js';
-import {
-  MINIFLUX_SUPPORTED_VERSION,
-  MINIFLUX_VERSION_PROBE_TTL,
-} from '../src/shared/constants.js';
+import { MINIFLUX_VERSION_PROBE_TTL } from '../src/shared/constants.js';
 import { Database } from '../src/db/database.js';
 import { Repository } from '../src/db/repository.js';
 import { BindingController } from '../src/miniflux/binding.js';
@@ -18,13 +15,11 @@ const config = parseConfig(
 );
 const fixtures: { root: string; db: Database; binding: BindingController }[] =
   [];
-function setup() {
+function setup(initialVersion = '2.3.5') {
   const root = mkdtempSync(join(tmpdir(), 'miniflux-ai-binding-'));
   const db = new Database(root);
   const client = new MinifluxClient(config.miniflux);
-  const version = vi
-    .spyOn(client, 'version')
-    .mockResolvedValue(MINIFLUX_SUPPORTED_VERSION);
+  const version = vi.spyOn(client, 'version').mockResolvedValue(initialVersion);
   vi.spyOn(client, 'me').mockResolvedValue(1);
   const recovered = vi.fn();
   const binding = new BindingController(
@@ -48,38 +43,55 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it.each(['unsupported version', 'network failure'])(
-  'closes admission after a verified account encounters %s and recovers automatically',
-  async (failure) => {
-    const { binding, version, recovered } = setup();
-    expect((await binding.check()).ready).toBe(true);
-    expect(binding.open).toBe(true);
+it('keeps admission open when Miniflux upgrades across versions', async () => {
+  const { binding, version, recovered } = setup('2.3.3');
+  expect(await binding.check()).toEqual({
+    ready: true,
+    reason: null,
+    version: '2.3.3',
+  });
+  expect(binding.open).toBe(true);
+  for (const nextVersion of ['2.3.5', '3.0.0', '2.3.5-rc.1', 'dev']) {
     await vi.advanceTimersByTimeAsync(MINIFLUX_VERSION_PROBE_TTL);
-    if (failure === 'unsupported version')
-      version.mockResolvedValueOnce('99.0.0');
-    else
-      version.mockRejectedValueOnce(
-        new WorkError('miniflux_network', 'network', true),
-      );
-    const status = await binding.check();
-    expect(status.ready).toBe(false);
-    expect(binding.open).toBe(false);
-    expect(() => binding.requireOpen()).toThrow(status.reason!);
-    expect(recovered).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(MINIFLUX_VERSION_PROBE_TTL - 1);
-    expect(version).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(version).toHaveBeenCalledTimes(3);
+    version.mockResolvedValueOnce(nextVersion);
+    expect(await binding.check()).toEqual({
+      ready: true,
+      reason: null,
+      version: nextVersion,
+    });
     expect(binding.open).toBe(true);
-    expect(recovered).toHaveBeenCalledTimes(2);
-  },
-);
+  }
+  expect(recovered).toHaveBeenCalledTimes(1);
+});
 
-it('cancels compatibility recovery when the service stops', async () => {
+it('closes admission after a verified account encounters a probe failure and recovers automatically', async () => {
+  const { binding, version, recovered } = setup();
+  expect((await binding.check()).ready).toBe(true);
+  expect(binding.open).toBe(true);
+  await vi.advanceTimersByTimeAsync(MINIFLUX_VERSION_PROBE_TTL);
+  version.mockRejectedValueOnce(
+    new WorkError('miniflux_network', 'network', true),
+  );
+  const status = await binding.check();
+  expect(status.ready).toBe(false);
+  expect(binding.open).toBe(false);
+  expect(() => binding.requireOpen()).toThrow(status.reason!);
+  expect(recovered).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(MINIFLUX_VERSION_PROBE_TTL - 1);
+  expect(version).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(version).toHaveBeenCalledTimes(3);
+  expect(binding.open).toBe(true);
+  expect(recovered).toHaveBeenCalledTimes(2);
+});
+
+it('cancels probe recovery when the service stops', async () => {
   const { binding, version, recovered } = setup();
   await binding.check();
   await vi.advanceTimersByTimeAsync(MINIFLUX_VERSION_PROBE_TTL);
-  version.mockResolvedValueOnce('99.0.0');
+  version.mockRejectedValueOnce(
+    new WorkError('miniflux_unavailable', 'network', true),
+  );
   await binding.check();
   binding.stop();
   await vi.advanceTimersByTimeAsync(MINIFLUX_VERSION_PROBE_TTL);
