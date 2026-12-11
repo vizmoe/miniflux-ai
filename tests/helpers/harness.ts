@@ -68,6 +68,7 @@ export async function startHarness(port = 0) {
   const upstreamState = {
     minifluxVersion: '2.3.5',
     minifluxUnavailable: false,
+    openLinksInNewTab: false,
   };
   const translatedBlocks = (blocks: { id: string; text: string }[]) =>
     blocks.map((block) => ({
@@ -138,7 +139,9 @@ export async function startHarness(port = 0) {
         const patch = await bodyOf(request);
         if (typeof patch.title === 'string') entry.title = patch.title;
         if (typeof patch.content === 'string')
-          entry.content = sanitize(patch.content, entry.url);
+          entry.content = sanitize(patch.content, entry.url, {
+            openLinksInNewTab: upstreamState.openLinksInNewTab,
+          });
         writes.push({ id, title: entry.title, content: entry.content });
         return send(entry, 201);
       }

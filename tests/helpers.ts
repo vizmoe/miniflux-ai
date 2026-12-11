@@ -242,6 +242,7 @@ export class FakeUpstream {
   ) => Response | Promise<Response>;
   imports = new Map<string, number>();
   version = '2.3.5';
+  openLinksInNewTab = false;
   userId = 1;
   puts = 0;
   nextId = 10000;
@@ -316,7 +317,9 @@ export class FakeUpstream {
           );
         if (update.title !== undefined) e.title = update.title;
         if (update.content !== undefined)
-          e.content = sanitize(update.content, e.url);
+          e.content = sanitize(update.content, e.url, {
+            openLinksInNewTab: this.openLinksInNewTab,
+          });
         return response(e, 201);
       }
       return response(e);

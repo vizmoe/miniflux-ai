@@ -30,14 +30,15 @@ export function isGeneratedInline(node: Node): boolean {
   const attributes = new Set(
     allowedSourceAttributes(node).map(([name]) => name),
   );
-  if (node.localName === 'a') {
-    attributes.add('rel');
-    attributes.add('referrerpolicy');
-  }
   return (
-    Array.from(node.attributes).every(
-      (attribute) => attribute.name !== 'id' && attributes.has(attribute.name),
-    ) && Array.from(node.childNodes).every(isGeneratedInline)
+    Array.from(node.attributes).every((attribute) => {
+      if (attribute.name === 'id') return false;
+      if (attributes.has(attribute.name)) return true;
+      if (node.localName !== 'a') return false;
+      if (attribute.name === 'rel' || attribute.name === 'referrerpolicy')
+        return true;
+      return attribute.name === 'target' && attribute.value === '_blank';
+    }) && Array.from(node.childNodes).every(isGeneratedInline)
   );
 }
 

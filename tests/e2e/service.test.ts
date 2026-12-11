@@ -313,6 +313,60 @@ it('repairs flattened Telegram translations before storing them and preserves fo
   );
 });
 
+it('renders, projects, and rerenders formatted links when Miniflux opens external links in a new tab', async () => {
+  harness.upstreamState.openLinksInNewTab = true;
+  const entry = exampleEntry();
+  entry.content =
+    '<p>Read <a href="https://example.test/manual">the proxy manual</a> for details.</p>' +
+    '<ul><li>See <a href="https://example.test/notes">release notes</a> for updates.</li></ul>';
+  const { original } = await ingestExample(entry);
+  const stored = harness.writes[0];
+  const root = parseSource(stored.content);
+  const links = Array.from(
+    root.querySelectorAll('sup[id^="mfai-v2-translation-"]'),
+  ).flatMap((marker) => {
+    const parent = marker.parentElement!;
+    if (parent.localName === 'li') {
+      const generated: Element[] = [];
+      for (let n = marker.nextSibling; n; n = n.nextSibling) {
+        if (n.nodeType === 1) {
+          const el = n as Element;
+          if (el.localName === 'a') generated.push(el);
+          generated.push(...Array.from(el.querySelectorAll('a')));
+        }
+      }
+      return generated;
+    }
+    return Array.from(parent.querySelectorAll('a'));
+  });
+  expect(links).toHaveLength(2);
+  expect(links.every((link) => link.getAttribute('target') === '_blank')).toBe(
+    true,
+  );
+  expect(
+    harness.service.repository.listTasks({ state: 'dead', type: 'render' }),
+  ).toHaveLength(0);
+  expect(harness.service.repository.entry(entry.id)?.rendered_generation).toBe(
+    1,
+  );
+  const detail = (await (await api('/admin/entries/1')).json()) as EntryDetail;
+  expect(computeSourceIntegritySignature(detail.source.content)).toEqual(
+    computeSourceIntegritySignature(original),
+  );
+  const task = harness.service.repository.requestRender(
+    entry.id,
+    retrySnapshot(harness.service.config),
+  );
+  harness.service.queue.tick();
+  await expect
+    .poll(() => harness.service.repository.task(task.id)?.state)
+    .toBe('done');
+  expect(harness.writes).toHaveLength(2);
+  expect(canonicalSanitizerTree(harness.writes[1].content)).toEqual(
+    canonicalSanitizerTree(stored.content),
+  );
+});
+
 it('repairs title controls and withholds contaminated summaries before write-back', async () => {
   const entry = exampleEntry();
   entry.content =

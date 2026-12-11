@@ -81,7 +81,9 @@ export class Renderer {
         this.verify('pre_put_sanitizer', () => {
           const preflightRoot = parseSource(proposal.content);
           const proposedTree = canonicalSanitizerTree(preflightRoot);
-          sanitizeTree(preflightRoot, entry.entry_url);
+          sanitizeTree(preflightRoot, entry.entry_url, {
+            openLinksInNewTab: true,
+          });
           // HTML5 parsing restores implicit containers (for example tbody)
           // that Miniflux intentionally omits from its serialized HTML.
           const sanitizedRoot = parseSource(preflightRoot.innerHTML);
