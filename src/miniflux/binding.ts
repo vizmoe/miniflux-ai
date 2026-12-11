@@ -1,7 +1,4 @@
-import {
-  MINIFLUX_SUPPORTED_VERSION,
-  MINIFLUX_VERSION_PROBE_TTL,
-} from '../shared/constants.js';
+import { MINIFLUX_VERSION_PROBE_TTL } from '../shared/constants.js';
 import { normalizeBaseUrl } from '../shared/primitives.js';
 import { ApiError, WorkError } from '../shared/errors.js';
 import type { Binding, BindingStore } from '../shared/contracts/index.js';
@@ -58,16 +55,6 @@ export class BindingController {
     });
     return this.inFlight;
   }
-  private async supportedVersion(): Promise<string> {
-    const version = await this.client.version(this.controller.signal);
-    if (version !== MINIFLUX_SUPPORTED_VERSION)
-      throw new WorkError(
-        'miniflux_version_unsupported',
-        'unsupported_version',
-        false,
-      );
-    return version;
-  }
   private async verifyAccount(stored: Binding | undefined): Promise<void> {
     const userId = await this.client.me(this.controller.signal);
     this.controller.signal.throwIfAborted();
@@ -87,7 +74,7 @@ export class BindingController {
       const stored = this.repository.binding();
       if (!this.verified && stored && stored.base_url !== this.baseUrl)
         throw new ApiError(503, 'miniflux_base_url_confirmation_required');
-      const version = await this.supportedVersion();
+      const version = await this.client.version(this.controller.signal);
       if (!this.verified) await this.verifyAccount(stored);
       this.lastStatus = { ready: true, reason: null, version };
       this.cache = { status: this.lastStatus, at: this.now() };
@@ -126,7 +113,7 @@ export class BindingController {
     if (!before || before.base_url === this.baseUrl)
       throw new ApiError(409, 'miniflux_base_url_confirmation_not_required');
     try {
-      const version = await this.supportedVersion();
+      const version = await this.client.version(this.controller.signal);
       const userId = await this.client.me(this.controller.signal);
       this.controller.signal.throwIfAborted();
       const next = {

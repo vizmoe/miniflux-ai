@@ -9,10 +9,7 @@ import {
   webhookSecret,
 } from '../helpers/harness.js';
 import { retrySnapshot } from '../../src/config/snapshots.js';
-import {
-  MINIFLUX_SUPPORTED_VERSION,
-  MINIFLUX_VERSION_PROBE_TTL,
-} from '../../src/shared/constants.js';
+import { MINIFLUX_VERSION_PROBE_TTL } from '../../src/shared/constants.js';
 import type {
   Scopes as ScopeView,
   Model as ModelView,
@@ -128,7 +125,7 @@ it('serves built console assets and enforces authentication and same-origin prot
   ).toBe(401);
 });
 
-it('pauses queued work and webhooks after an incompatible version probe, then resumes', async () => {
+it('pauses queued work and webhooks after a failed readiness probe, then resumes across version changes', async () => {
   const { binding, repository, queue } = harness.service;
   await queue.stop(0);
   const deliver = (entry: ReturnType<typeof exampleEntry>) => {
@@ -153,7 +150,7 @@ it('pauses queued work and webhooks after an incompatible version probe, then re
     attempts: 0,
   });
   const callsBefore = harness.aiOperations.length;
-  harness.upstreamState.minifluxVersion = '99.0.0';
+  harness.upstreamState.minifluxUnavailable = true;
   expect(
     Reflect.set(
       binding,
@@ -171,10 +168,43 @@ it('pauses queued work and webhooks after an incompatible version probe, then re
   expect(repository.entry(2)).toBeUndefined();
   expect(harness.aiOperations).toHaveLength(callsBefore);
   expect(harness.writes).toHaveLength(0);
-  harness.upstreamState.minifluxVersion = MINIFLUX_SUPPORTED_VERSION;
+  harness.upstreamState.minifluxUnavailable = false;
+  harness.upstreamState.minifluxVersion = '2.4.0';
   expect((await fetch(harness.url + '/readyz')).status).toBe(200);
+  const status = (await (await api('/admin/status')).json()) as {
+    core: { ready: boolean; version: string | null };
+  };
+  expect(status.core).toMatchObject({ ready: true, version: '2.4.0' });
   await expect.poll(() => harness.writes.length, { timeout: 15_000 }).toBe(1);
   await expect.poll(() => repository.task(taskId)?.state).toBe('done');
+});
+
+it('keeps processing tasks after Miniflux upgrades from 2.3.3 to 2.3.5', async () => {
+  const { binding } = harness.service;
+  harness.upstreamState.minifluxVersion = '2.3.3';
+  expect(
+    Reflect.set(
+      binding,
+      'now',
+      () => Date.now() + MINIFLUX_VERSION_PROBE_TTL + 1,
+    ),
+  ).toBe(true);
+  expect((await fetch(harness.url + '/readyz')).status).toBe(200);
+  harness.upstreamState.minifluxVersion = '2.3.5';
+  expect(
+    Reflect.set(
+      binding,
+      'now',
+      () => Date.now() + MINIFLUX_VERSION_PROBE_TTL * 2 + 2,
+    ),
+  ).toBe(true);
+  expect((await fetch(harness.url + '/readyz')).status).toBe(200);
+  const status = (await (await api('/admin/status')).json()) as {
+    core: { ready: boolean; version: string | null };
+  };
+  expect(status.core).toMatchObject({ ready: true, version: '2.3.5' });
+  await ingestExample(exampleEntry(1));
+  expect(harness.writes).toHaveLength(1);
 });
 
 it('receives a signed webhook, generates both features, and preserves source on write-back', async () => {

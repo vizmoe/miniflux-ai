@@ -18,7 +18,6 @@ import { Queue } from '../queue/index.js';
 import { Renderer } from '../render/index.js';
 import { Scheduler } from '../scheduler/index.js';
 import { EntryLock } from '../shared/concurrency.js';
-import { MINIFLUX_SUPPORTED_VERSION } from '../shared/constants.js';
 import type { FeatureKind } from '../shared/contracts/index.js';
 import { safeWorkError } from '../shared/errors.js';
 import type { Fetch } from '../shared/http.js';
@@ -179,7 +178,7 @@ export async function createService(
     source,
     client,
     lock,
-    () => binding.lastStatus.version ?? MINIFLUX_SUPPORTED_VERSION,
+    () => binding.lastStatus.version,
     () => metrics.rendered(),
   );
 

@@ -241,7 +241,7 @@ export class FakeUpstream {
     envelope: Extract<Envelope, { operation: 'detect_language' }>,
   ) => Response | Promise<Response>;
   imports = new Map<string, number>();
-  version = '2.3.3';
+  version = '2.3.5';
   userId = 1;
   puts = 0;
   nextId = 10000;

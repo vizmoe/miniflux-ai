@@ -436,5 +436,42 @@ describe('versioned closed durable JSON', () => {
         ...new WorkError('render_integrity_failed', 'integrity', false).detail,
       }),
     ).toThrow();
+    for (const version of ['2.3.3', '2.3.5', '2.3.5-rc.1', 'dev', null]) {
+      const error = new WorkError(
+        'render_integrity_failed',
+        'integrity',
+        false,
+        0,
+        {
+          miniflux_version: version,
+          integrity_stage: 'put_response_markers',
+        },
+      ).detail;
+      expect(D.lastErrorSchema.parse(error).miniflux_version).toBe(version);
+    }
+    expect(() =>
+      D.lastErrorSchema.parse({
+        schema_version: 1,
+        code: 'render_integrity_failed',
+        failure_class: 'integrity',
+        http_status: null,
+        retryable: false,
+        upstream_request_id: null,
+        miniflux_version: '   ',
+        integrity_stage: 'put_response_markers',
+      }),
+    ).toThrow();
+    expect(() =>
+      D.lastErrorSchema.parse({
+        schema_version: 1,
+        code: 'invalid',
+        failure_class: 'validation',
+        http_status: null,
+        retryable: false,
+        upstream_request_id: null,
+        miniflux_version: '2.3.5',
+        integrity_stage: null,
+      }),
+    ).toThrow();
   });
 });

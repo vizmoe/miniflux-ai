@@ -35,7 +35,7 @@ A companion service for one Miniflux account. It translates articles, generates 
 
 The example starts in provider setup mode. `/healthz` succeeds when the HTTP server is running; `/readyz` remains unavailable until the model, Miniflux account binding and ingestion bootstrap are ready. Saving a provider does not make a test model call.
 
-The service checks Miniflux against the version declared in [the runtime constants](src/shared/constants.ts). Use that compatible Miniflux release or validate a deliberate compatibility change before upgrading it. A failed compatibility probe pauses new ingestion and task claims; the service retries the probe and resumes work after recovery. The service supports Chat Completions providers with JSON output, including JSON and SSE transport responses; it does not implement the OpenAI Responses API.
+The service periodically probes Miniflux connectivity and account binding without enforcing a fixed Miniflux version. A failed connectivity or binding probe pauses new ingestion and task claims; the service retries the probe and resumes work after recovery. The service supports Chat Completions providers with JSON output, including JSON and SSE transport responses; it does not implement the OpenAI Responses API.
 
 For the published GHCR image, authenticate first if the package is private using credentials with package-read access (`docker login ghcr.io`):
 

@@ -1,6 +1,5 @@
 export const SQLITE_DATABASE_FILE = './data/miniflux-ai.db';
 export const INSTANCE_LOCK_FILE = './data/miniflux-ai.lock';
-export const MINIFLUX_SUPPORTED_VERSION = '2.3.3';
 export const MINIFLUX_VERSION_PROBE_TTL = 60_000;
 export const MINIFLUX_WEB_ENTRY_PATH_TEMPLATE =
   '/feed/{feed_id}/entry/{entry_id}';

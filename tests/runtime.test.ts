@@ -520,8 +520,8 @@ describe('account-bound Miniflux authority', () => {
       'miniflux_base_url_confirmation_not_required',
     );
   });
-  it.each(['2.2.17', '2.3.2', '2.3.4', '3.0.0', '2.3.3-rc.1', 'bad-version'])(
-    'keeps the gate closed for version %s',
+  it.each(['2.2.17', '2.3.3', '2.3.5', '3.0.0', '2.3.5-rc.1', 'dev'])(
+    'opens the gate without restricting Miniflux version %s',
     async (version) => {
       const f = setup();
       f.upstream.version = version;
@@ -531,7 +531,37 @@ describe('account-bound Miniflux authority', () => {
         'https://miniflux.test',
       );
       closers.push(() => controller.stop());
-      expect((await controller.check()).ready).toBe(false);
+      expect(await controller.check()).toEqual({
+        ready: true,
+        reason: null,
+        version,
+      });
+      expect(controller.open).toBe(true);
+      expect(f.repository.binding()).toEqual({
+        schema_version: 1,
+        base_url: 'https://miniflux.test',
+        user_id: 1,
+      });
+      expect(f.upstream.requests).toHaveLength(2);
+    },
+  );
+  it.each([{ version: '' }, { version: '   ' }, {}, { version: 235 }])(
+    'keeps the gate closed for malformed /v1/version payload %j',
+    async (payload) => {
+      const f = setup();
+      f.upstream.intercept = (url) =>
+        url.pathname === '/v1/version' ? response(payload) : undefined;
+      const controller = new BindingController(
+        f.repository,
+        f.client,
+        'https://miniflux.test',
+      );
+      closers.push(() => controller.stop());
+      expect(await controller.check()).toEqual({
+        ready: false,
+        reason: 'miniflux_invalid_response',
+        version: null,
+      });
       expect(controller.open).toBe(false);
       expect(f.repository.binding()).toBeUndefined();
       expect(f.upstream.requests).toHaveLength(1);
@@ -539,8 +569,8 @@ describe('account-bound Miniflux authority', () => {
   );
   it('accepts supported additive fields, validates identities and parses Retry-After bounds', async () => {
     const f = setup();
-    f.upstream.version = '2.3.3';
-    expect(await f.client.version()).toBe('2.3.3');
+    f.upstream.version = '2.3.5';
+    expect(await f.client.version()).toBe('2.3.5');
     f.upstream.intercept = () =>
       response({ id: 2, feed_id: 1, title: '', content: '' });
     await expect(f.client.getEntry(1)).rejects.toThrow(

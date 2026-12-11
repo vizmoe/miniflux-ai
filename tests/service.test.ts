@@ -288,7 +288,7 @@ describe('admission and complete Artifact Write-back', () => {
       })[0]!;
       expect(dead.last_error).toMatchObject({
         code: 'render_integrity_failed',
-        miniflux_version: '2.3.3',
+        miniflux_version: '2.3.5',
         integrity_stage:
           mutation === 'markers'
             ? 'put_response_markers'
