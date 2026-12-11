@@ -136,6 +136,80 @@ it('keeps inline code, emphasis and link destinations through sanitization and r
   ).toEqual(canonicalSanitizerTree(stored));
 });
 
+it('accepts target="_blank" injected by Miniflux on generated external links and rejects other targets', () => {
+  const withAnchor =
+    '<p>Added <a href="https://example.test/manual" title="Manual">the manual</a> and <a href="#notes">notes</a>.</p>' +
+    '<ul><li>Fixed <a href="https://example.test/list">item link</a>.</li></ul>';
+  const { root, artifact } = translated(withAnchor);
+  const stored = sanitize(root.innerHTML, 'https://example.test/article', {
+    openLinksInNewTab: true,
+  });
+  const parsed = parseSource(stored);
+  const generatedLinks = Array.from(parsed.querySelectorAll('sup')).flatMap(
+    (sup) => {
+      const parent = sup.parentElement!;
+      if (parent.localName === 'li') {
+        const links: Element[] = [];
+        for (let n = sup.nextSibling; n; n = n.nextSibling) {
+          if (n.nodeType === 1) {
+            const el = n as Element;
+            if (el.localName === 'a') links.push(el);
+            links.push(...Array.from(el.querySelectorAll('a')));
+          }
+        }
+        return links;
+      }
+      return Array.from(parent.querySelectorAll('a'));
+    },
+  );
+  const external = generatedLinks.filter((a) =>
+    a.getAttribute('href')!.startsWith('https://'),
+  );
+  const anchor = generatedLinks.filter((a) =>
+    a.getAttribute('href')!.startsWith('#'),
+  );
+  expect(external).toHaveLength(2);
+  expect(external.every((a) => a.getAttribute('target') === '_blank')).toBe(
+    true,
+  );
+  expect(anchor).toHaveLength(1);
+  expect(anchor[0]!.hasAttribute('target')).toBe(false);
+  expect(computeSourceIntegritySignature(parsed, [artifact])).toEqual(
+    computeSourceIntegritySignature(withAnchor),
+  );
+  const again = compose({ title: '', content: parsed.innerHTML }, [artifact]);
+  expect(
+    canonicalSanitizerTree(
+      sanitize(again.content, 'https://example.test/article', {
+        openLinksInNewTab: true,
+      }),
+    ),
+  ).toEqual(canonicalSanitizerTree(stored));
+
+  for (const mutate of [
+    (doc: HTMLElement) => {
+      doc
+        .querySelector('sup')!
+        .parentElement!.querySelector('a')!
+        .setAttribute('target', '_top');
+    },
+    (doc: HTMLElement) => {
+      const strong = doc.ownerDocument.createElement('strong');
+      strong.setAttribute('target', '_blank');
+      strong.textContent = 'bad';
+      doc.querySelector('sup')!.parentElement!.append(strong);
+    },
+  ]) {
+    const forged = parseSource(stored);
+    mutate(forged);
+    const before = forged.innerHTML;
+    expect(() => projectSource(forged, [artifact])).toThrow(
+      'source_projection_invalid',
+    );
+    expect(forged.innerHTML).toBe(before);
+  }
+});
+
 it.each([
   '<ul><li><strong>Beta Updates</strong><br>Added feature.</li></ul>',
   '<table><tbody><tr><td><strong>Beta Updates</strong><br>Added feature.</td></tr></tbody></table>',

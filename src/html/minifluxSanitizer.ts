@@ -56,9 +56,16 @@ export function allowedSourceAttributes(
     .filter((a) => allowed.get(element.localName)?.has(a.name))
     .map((a) => [a.name, a.value]);
 }
-export function sanitize(content: string, baseUrl: string): string {
+export interface SanitizerOptions {
+  openLinksInNewTab?: boolean;
+}
+export function sanitize(
+  content: string,
+  baseUrl: string,
+  options?: SanitizerOptions,
+): string {
   const root = parseSource(content);
-  sanitizeTree(root, baseUrl);
+  sanitizeTree(root, baseUrl, options);
   return root.innerHTML;
 }
 function skipSrcsetSeparators(value: string, position: number): number {
@@ -200,11 +207,15 @@ function lacksRequiredResource(node: Element): boolean {
       !node.hasAttribute('srcset'))
   );
 }
-function presentationAttributes(node: Element): void {
+function presentationAttributes(
+  node: Element,
+  options?: SanitizerOptions,
+): void {
   const tag = node.localName;
   if (tag === 'a' && !node.getAttribute('href')!.startsWith('#')) {
     node.setAttribute('rel', 'noopener noreferrer');
     node.setAttribute('referrerpolicy', 'no-referrer');
+    if (options?.openLinksInNewTab) node.setAttribute('target', '_blank');
   }
   if (['audio', 'video'].includes(tag)) node.setAttribute('controls', '');
   if (tag === 'img') node.setAttribute('loading', 'lazy');
@@ -220,7 +231,11 @@ function presentationAttributes(node: Element): void {
   }
 }
 /** Sanitizes an already parsed, caller-owned tree using the same model. */
-export function sanitizeTree(root: HTMLElement, baseUrl: string): void {
+export function sanitizeTree(
+  root: HTMLElement,
+  baseUrl: string,
+  options?: SanitizerOptions,
+): void {
   const resource: Resource = (value) => sourceResource(value, baseUrl);
   const walk = (node: Node, depth: number): void => {
     if (depth > 510) throw new Error('sanitizer_depth_exceeded');
@@ -248,7 +263,7 @@ export function sanitizeTree(root: HTMLElement, baseUrl: string): void {
       node.replaceWith(...Array.from(node.childNodes));
       return;
     }
-    presentationAttributes(node);
+    presentationAttributes(node, options);
   };
   for (const child of Array.from(root.childNodes)) walk(child, 0);
 }
