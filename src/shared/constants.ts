@@ -39,6 +39,9 @@ export const FOREGROUND_RESERVED_SLOTS = 1;
 export const ENTRY_RECOVERY_BATCH_SIZE = 100;
 export const ENTRY_RECOVERY_TICK_MS = 5_000;
 export const ENTRY_RECOVERY_RECHECK_MS = 300_000;
+export const ENTRY_RECOVERY_HOT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const ENTRY_RECOVERY_WARM_RECHECK_MS = 6 * 60 * 60 * 1000;
+export const ENTRY_RECOVERY_COLD_RECHECK_MS = 24 * 60 * 60 * 1000;
 
 export const FEATURE_STATES = [
   'scheduled',

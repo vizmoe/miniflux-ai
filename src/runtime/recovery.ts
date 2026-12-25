@@ -3,7 +3,10 @@ import { z } from 'zod';
 import type { Config } from '../config/index.js';
 import {
   ENTRY_RECOVERY_BATCH_SIZE,
+  ENTRY_RECOVERY_COLD_RECHECK_MS,
+  ENTRY_RECOVERY_HOT_WINDOW_MS,
   ENTRY_RECOVERY_RECHECK_MS,
+  ENTRY_RECOVERY_WARM_RECHECK_MS,
   LANGUAGE_REVIEW_BATCH_TIMEOUT_MS,
 } from '../shared/constants.js';
 import { aiSnapshot, retrySnapshot } from '../config/snapshots.js';
@@ -32,6 +35,17 @@ const storedSchema = z.object({
 type Inspection = Awaited<ReturnType<MinifluxSourceReader['inspect']>>;
 export type RecoveryOutcome =
   'unchanged' | 'restored' | 'regenerated' | 'busy' | 'missing' | 'failed';
+
+function clusterEntryIds(ids: number[], maxGap: number): number[][] {
+  const sorted = [...ids].sort((a, b) => a - b);
+  const clusters: number[][] = [];
+  for (const id of sorted) {
+    const current = clusters.at(-1);
+    if (!current || id - current.at(-1)! - 1 > maxGap) clusters.push([id]);
+    else current.push(id);
+  }
+  return clusters;
+}
 
 /** Reconciles only Entries we already own; never changes a Feed or fetches a page. */
 export class EntryRecovery {
@@ -79,38 +93,74 @@ export class EntryRecovery {
       ...(signal ? [signal] : []),
     ]);
     signal.throwIfAborted();
+    const now = this.repository.now();
     const entries = this.repository.recoveryCandidates(
-      this.repository.now() - ENTRY_RECOVERY_RECHECK_MS,
+      {
+        hotSince: now - ENTRY_RECOVERY_HOT_WINDOW_MS,
+        hotBefore: Math.max(0, now - ENTRY_RECOVERY_RECHECK_MS),
+        warmBefore: Math.max(0, now - ENTRY_RECOVERY_WARM_RECHECK_MS),
+        coldBefore: Math.max(0, now - ENTRY_RECOVERY_COLD_RECHECK_MS),
+      },
       ENTRY_RECOVERY_BATCH_SIZE,
     );
     if (!entries.length) return;
-    const ids = entries.map((e) => e.entry_id),
-      min = Math.min(...ids),
-      max = Math.max(...ids);
-    // A bounded range read amortizes API cost for dense IDs. Sparse ranges and
-    // deleted Entries fall back to individual reads; absence in a page is not 404.
-    const page = await this.client.entries(
-      {
-        order: 'id',
-        direction: 'asc',
-        after_entry_id: min - 1,
-        ...(max < Number.MAX_SAFE_INTEGER ? { before_entry_id: max + 1 } : {}),
-        limit: ENTRY_RECOVERY_BATCH_SIZE,
-      },
+    const snapshots = await this.fetchSnapshots(
+      entries.map((e) => e.entry_id),
       signal,
     );
-    const snapshots = new Map<number, StoredEntry>();
-    for (const raw of page) {
-      const parsed = storedSchema.safeParse(raw);
-      if (parsed.success && ids.includes(parsed.data.id))
-        snapshots.set(parsed.data.id, parsed.data);
-    }
     for (const entry of entries) {
       signal.throwIfAborted();
       if (!this.gate()) break;
       await this.check(entry.entry_id, signal, snapshots.get(entry.entry_id));
     }
     this.status.last_scan_at = this.repository.now();
+  }
+  private async fetchSnapshots(
+    ids: number[],
+    signal: AbortSignal,
+  ): Promise<Map<number, StoredEntry>> {
+    const snapshots = new Map<number, StoredEntry>();
+    // Partition into tight ID clusters so range reads never bridge large gaps,
+    // and skip list queries for singletons where direct GET is at least as cheap.
+    for (const cluster of clusterEntryIds(ids, ENTRY_RECOVERY_BATCH_SIZE)) {
+      if (cluster.length <= 1) continue;
+      const wanted = new Set(cluster);
+      const max = cluster.at(-1)!;
+      let cursor = cluster[0]! - 1;
+      let remaining = cluster.length;
+      let pages = 0;
+      while (cursor < max && remaining > 0 && pages < cluster.length - 1) {
+        signal.throwIfAborted();
+        if (!this.gate()) return snapshots;
+        pages++;
+        const page = await this.client.entries(
+          {
+            order: 'id',
+            direction: 'asc',
+            after_entry_id: cursor,
+            ...(max < Number.MAX_SAFE_INTEGER
+              ? { before_entry_id: max + 1 }
+              : {}),
+            limit: ENTRY_RECOVERY_BATCH_SIZE,
+          },
+          signal,
+        );
+        let advanced = cursor;
+        for (const raw of page) {
+          const parsed = storedSchema.safeParse(raw);
+          if (!parsed.success) continue;
+          if (parsed.data.id > advanced) advanced = parsed.data.id;
+          if (wanted.has(parsed.data.id) && !snapshots.has(parsed.data.id)) {
+            snapshots.set(parsed.data.id, parsed.data);
+            remaining--;
+          }
+        }
+        if (page.length < ENTRY_RECOVERY_BATCH_SIZE || advanced <= cursor)
+          break;
+        cursor = advanced;
+      }
+    }
+    return snapshots;
   }
   private decision(
     entry: Entry,

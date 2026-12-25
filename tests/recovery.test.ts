@@ -422,4 +422,339 @@ describe('periodic Entry recovery', () => {
         .every((r) => /^\/v1\/entries\/\d+$/.test(r.url.pathname)),
     ).toBe(true);
   });
+
+  it('excludes missing Entries from periodic scans while keeping manual recovery available', async () => {
+    let now = Date.parse('2026-12-25T00:00:00Z');
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+      undefined,
+      { now: () => now },
+    );
+    fixtures.push(f);
+    await f.prepare();
+    const e1 = entry(1);
+    const e2 = entry(2);
+    f.upstream.entries.set(1, structuredClone(e1));
+    f.upstream.entries.set(2, structuredClone(e2));
+    await f.service.ingest.poll();
+    await f.drain();
+
+    // Delete entry 2 from upstream so the first periodic scan marks it missing.
+    f.upstream.entries.delete(2);
+    await f.service.recovery.scan();
+    expect(f.service.repository.entry(1)!.recovery_outcome).toBe('unchanged');
+    expect(f.service.repository.entry(2)!.recovery_outcome).toBe('missing');
+
+    // Advance past every cadence (25h); periodic scan must never re-poll entry 2.
+    now += 25 * 60 * 60 * 1000;
+    f.upstream.requests.length = 0;
+    const beforeChecked = f.service.recovery.status.checked;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(beforeChecked + 1);
+    expect(
+      f.upstream.requests.some((r) => r.url.pathname === '/v1/entries/2'),
+    ).toBe(false);
+
+    // Explicit Admin recovery on entry 2 still works and re-enrolls it once found.
+    f.upstream.entries.set(2, structuredClone(e2));
+    const res = await f.app.inject({
+      method: 'POST',
+      url: '/admin/recovery/run',
+      headers: auth,
+      payload: { entry_id: 2 },
+    });
+    expect(res.statusCode).toBe(200);
+    await f.drain();
+    expect(f.service.repository.entry(2)!.recovery_outcome).toBe('restored');
+
+    now += 6 * 60 * 1000;
+    const afterManual = f.service.recovery.status.checked;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(afterManual + 2);
+  });
+
+  it('prioritizes recent rendered Entries over older rendered and unrendered Entries across cadences', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const HOUR = 60 * 60 * 1000;
+    const MIN = 60 * 1000;
+    let now = Date.parse('2026-12-25T00:00:00Z');
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+      undefined,
+      { now: () => now },
+    );
+    fixtures.push(f);
+    await f.prepare();
+
+    // Seed 120 unrendered (Cold) entries: IDs 1..120
+    for (let id = 1; id <= 120; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+    }
+    // Seed 10 older rendered (Warm) entries: IDs 201..210 (created 10 days ago)
+    for (let id = 201; id <= 210; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      f.service.db.run(
+        'UPDATE entries SET render_generation=1,rendered_generation=1,created_at=? WHERE entry_id=?',
+        now - 10 * DAY,
+        id,
+      );
+    }
+    // Seed 5 recent rendered (Hot) entries: IDs 301..305 (created 1 hour ago)
+    for (let id = 301; id <= 305; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      f.service.db.run(
+        'UPDATE entries SET render_generation=1,rendered_generation=1,created_at=? WHERE entry_id=?',
+        now - HOUR,
+        id,
+      );
+    }
+
+    // Scan 1: Hot tier runs first ahead of 120 Cold and 10 Warm entries.
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(5);
+    expect(f.service.repository.entry(301)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(201)!.recovery_checked_at).toBe(0);
+    expect(f.service.repository.entry(1)!.recovery_checked_at).toBe(0);
+
+    // Scan 2: Warm tier runs next once Hot has nothing due.
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(15);
+    expect(f.service.repository.entry(201)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(1)!.recovery_checked_at).toBe(0);
+
+    // Scan 3 & 4: Cold tier runs in bounded 100-entry batches.
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(115);
+    expect(f.service.repository.entry(100)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(101)!.recovery_checked_at).toBe(0);
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(135);
+    expect(f.service.repository.entry(120)!.recovery_checked_at).toBe(now);
+
+    // +6 minutes: only Hot is due again.
+    now += 6 * MIN;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(140);
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(140);
+
+    // +6 hours (6h06m total): Hot then Warm are due, Cold is still skipped.
+    now += 6 * HOUR;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(145);
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(155);
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(155);
+
+    // +18 hours (24h06m total): Cold becomes due after Hot and Warm.
+    now += 18 * HOUR;
+    await f.service.recovery.scan(); // Hot (5)
+    await f.service.recovery.scan(); // Warm (10)
+    await f.service.recovery.scan(); // Cold (100)
+    expect(f.service.recovery.status.checked).toBe(270);
+  });
+
+  it('paginates sparse ID clusters and splits wide gaps without per-entry GET fallbacks', async () => {
+    const MIN = 60 * 1000;
+    let now = Date.parse('2026-12-25T00:00:00Z');
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+      undefined,
+      { now: () => now },
+    );
+    fixtures.push(f);
+    await f.prepare();
+
+    // Scenario A: 75 Hot rendered entries interleaved 1-in-4 among 300 live entries.
+    for (let id = 1001; id <= 1300; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      if (id % 4 === 0) {
+        f.service.db.run(
+          'UPDATE entries SET render_generation=1,rendered_generation=1 WHERE entry_id=?',
+          id,
+        );
+      } else {
+        // Already checked recently so only the 75 Hot entries are due.
+        f.service.db.run(
+          'UPDATE entries SET recovery_checked_at=? WHERE entry_id=?',
+          now,
+          id,
+        );
+      }
+    }
+
+    f.upstream.requests.length = 0;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(75);
+    const listReqsA = f.upstream.requests.filter(
+      (r) => r.url.pathname === '/v1/entries',
+    );
+    const singleReqsA = f.upstream.requests.filter((r) =>
+      /^\/v1\/entries\/\d+$/.test(r.url.pathname),
+    );
+    expect(listReqsA).toHaveLength(3);
+    expect(singleReqsA).toHaveLength(0);
+
+    // Scenario B: Two disjoint clusters (10..19 and 5000..5009) separated by a wide gap
+    // with 250 intervening upstream entries, plus wrap-around from older anchor 5000.
+    now += 10 * MIN;
+    // Mark Scenario A entries freshly checked so Scenario B is isolated.
+    f.service.db.run('UPDATE entries SET recovery_checked_at=?', now);
+    for (let id = 10; id <= 269; id++) {
+      f.upstream.entries.set(id, entry(id));
+    }
+    for (let id = 10; id <= 19; id++) {
+      const e = f.upstream.entries.get(id)!;
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      f.service.db.run(
+        'UPDATE entries SET render_generation=1,rendered_generation=1,recovery_checked_at=? WHERE entry_id=?',
+        now - 6 * MIN,
+        id,
+      );
+    }
+    for (let id = 5000; id <= 5009; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      f.service.db.run(
+        'UPDATE entries SET render_generation=1,rendered_generation=1,recovery_checked_at=? WHERE entry_id=?',
+        now - 8 * MIN,
+        id,
+      );
+    }
+
+    f.upstream.requests.length = 0;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(95);
+    const listReqsB = f.upstream.requests.filter(
+      (r) => r.url.pathname === '/v1/entries',
+    );
+    const singleReqsB = f.upstream.requests.filter((r) =>
+      /^\/v1\/entries\/\d+$/.test(r.url.pathname),
+    );
+    expect(listReqsB).toHaveLength(2);
+    expect(
+      listReqsB.map((r) => [
+        Number(r.url.searchParams.get('after_entry_id')),
+        Number(r.url.searchParams.get('before_entry_id')),
+      ]),
+    ).toEqual([
+      [9, 20],
+      [4999, 5010],
+    ]);
+    expect(singleReqsB).toHaveLength(0);
+
+    // Scenario C: Singleton due entry skips redundant list query and uses direct GET.
+    const solo = entry(9000);
+    f.upstream.entries.set(9000, solo);
+    f.service.repository.insertEntry(compact(9000), sourceFingerprint(solo));
+    f.service.db.run(
+      'UPDATE entries SET render_generation=1,rendered_generation=1 WHERE entry_id=9000',
+    );
+    f.upstream.requests.length = 0;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(96);
+    expect(
+      f.upstream.requests.filter((r) => r.url.pathname === '/v1/entries'),
+    ).toHaveLength(0);
+    expect(
+      f.upstream.requests.filter((r) => r.url.pathname === '/v1/entries/9000'),
+    ).toHaveLength(1);
+  });
+
+  it('prevents starvation within a large tier via oldest-anchor wrap-around', async () => {
+    const MIN = 60 * 1000;
+    const now = Date.parse('2026-12-25T00:00:00Z');
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+      undefined,
+      { now: () => now },
+    );
+    fixtures.push(f);
+    await f.prepare();
+
+    for (let id = 1; id <= 150; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      f.service.db.run(
+        'UPDATE entries SET render_generation=1,rendered_generation=1,recovery_checked_at=? WHERE entry_id=?',
+        id === 120
+          ? now - 10 * MIN
+          : id % 2 === 1
+            ? now - 7 * MIN
+            : now - 6 * MIN,
+        id,
+      );
+    }
+
+    // Oldest due entry is 120; scan 1 must anchor at 120..150 (31) and wrap contiguously to 1..69 (69),
+    // instead of scattering across odd IDs first.
+    f.upstream.requests.length = 0;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(100);
+    expect(f.service.repository.entry(120)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(150)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(69)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(70)!.recovery_checked_at).toBeLessThan(
+      now,
+    );
+    expect(f.service.repository.entry(119)!.recovery_checked_at).toBeLessThan(
+      now,
+    );
+
+    // Scan 2 finishes the contiguous middle window (70..119).
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(150);
+    expect(f.service.repository.entry(70)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(119)!.recovery_checked_at).toBe(now);
+  });
+
+  it('caps range pagination and falls back safely when list pages do not advance', async () => {
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+    );
+    fixtures.push(f);
+    await f.prepare();
+    for (const id of [10, 11, 12]) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+      f.service.db.run(
+        'UPDATE entries SET render_generation=1,rendered_generation=1 WHERE entry_id=?',
+        id,
+      );
+    }
+    // Simulate a pathological list endpoint returning 100 entries with non-advancing IDs.
+    f.upstream.intercept = (url) =>
+      url.pathname === '/v1/entries'
+        ? response({
+            entries: Array.from({ length: 100 }, () => ({
+              ...entry(1),
+              id: 1,
+            })),
+            total: 100,
+          })
+        : undefined;
+    f.upstream.requests.length = 0;
+    await f.service.recovery.scan();
+    expect(f.service.recovery.status.checked).toBe(3);
+    expect(
+      f.upstream.requests.filter((r) => r.url.pathname === '/v1/entries'),
+    ).toHaveLength(1);
+    expect(
+      f.upstream.requests.filter((r) =>
+        /^\/v1\/entries\/\d+$/.test(r.url.pathname),
+      ),
+    ).toHaveLength(3);
+  });
 });

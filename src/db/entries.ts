@@ -8,6 +8,13 @@ import type { Database } from './database.js';
 import type { RepositoryObserver } from './observer.js';
 import type { Entry } from './schema.js';
 
+export interface RecoverySchedule {
+  hotSince: number;
+  hotBefore: number;
+  warmBefore: number;
+  coldBefore: number;
+}
+
 export class EntryStore {
   constructor(
     private readonly db: Database,
@@ -51,12 +58,50 @@ export class EntryStore {
     return inserted;
   }
 
-  recoveryCandidates(before: number, limit: number): Entry[] {
-    return this.db.all<Entry>(
-      'SELECT * FROM entries WHERE recovery_checked_at<=? ORDER BY recovery_checked_at,entry_id LIMIT ?',
-      before,
+  private recoveryTierBatch(
+    where: string,
+    params: unknown[],
+    limit: number,
+  ): Entry[] {
+    const predicate = `(recovery_outcome IS NULL OR recovery_outcome<>'missing') AND ${where}`;
+    const anchor = this.db.get<{ entry_id: number }>(
+      `SELECT entry_id FROM entries WHERE ${predicate} ORDER BY recovery_checked_at,entry_id LIMIT 1`,
+      ...params,
+    );
+    if (!anchor) return [];
+    const tail = this.db.all<Entry>(
+      `SELECT * FROM entries WHERE ${predicate} AND entry_id>=? ORDER BY entry_id LIMIT ?`,
+      ...params,
+      anchor.entry_id,
       limit,
     );
+    if (tail.length >= limit) return tail;
+    const head = this.db.all<Entry>(
+      `SELECT * FROM entries WHERE ${predicate} AND entry_id<? ORDER BY entry_id LIMIT ?`,
+      ...params,
+      anchor.entry_id,
+      limit - tail.length,
+    );
+    return [...tail, ...head];
+  }
+
+  recoveryCandidates(schedule: RecoverySchedule, limit: number): Entry[] {
+    const tiers: Array<[string, unknown[]]> = [
+      [
+        'render_generation>0 AND created_at>=? AND recovery_checked_at<=?',
+        [schedule.hotSince, schedule.hotBefore],
+      ],
+      [
+        'render_generation>0 AND created_at<? AND recovery_checked_at<=?',
+        [schedule.hotSince, schedule.warmBefore],
+      ],
+      ['render_generation=0 AND recovery_checked_at<=?', [schedule.coldBefore]],
+    ];
+    for (const [where, params] of tiers) {
+      const batch = this.recoveryTierBatch(where, params, limit);
+      if (batch.length) return batch;
+    }
+    return [];
   }
 
   checkedEntry(id: number, outcome: string): void {

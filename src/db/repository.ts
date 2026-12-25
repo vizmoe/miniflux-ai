@@ -17,7 +17,7 @@ import {
 import { ApiError, WorkError } from '../shared/errors.js';
 import { ArtifactStore } from './artifacts.js';
 import type { Database } from './database.js';
-import { EntryStore } from './entries.js';
+import { EntryStore, type RecoverySchedule } from './entries.js';
 import { MetricsQueries } from './metrics-queries.js';
 import { noopObserver, type RepositoryObserver } from './observer.js';
 import type { Entry, FeatureState } from './schema.js';
@@ -39,6 +39,7 @@ export type {
   RequeueReason,
 } from '../shared/contracts/index.js';
 export { backoff, type Task } from './tasks.js';
+export type { RecoverySchedule } from './entries.js';
 
 export class Repository {
   observe: RepositoryObserver = noopObserver();
@@ -71,8 +72,8 @@ export class Repository {
   insertEntry(input: CompactEntry, fingerprint: string | null = null): boolean {
     return this.entries.insertEntry(input, fingerprint);
   }
-  recoveryCandidates(before: number, limit: number): Entry[] {
-    return this.entries.recoveryCandidates(before, limit);
+  recoveryCandidates(schedule: RecoverySchedule, limit: number): Entry[] {
+    return this.entries.recoveryCandidates(schedule, limit);
   }
   checkedEntry(id: number, outcome: string): void {
     this.entries.checkedEntry(id, outcome);
