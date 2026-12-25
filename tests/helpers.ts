@@ -292,9 +292,12 @@ export class FakeUpstream {
       });
     if (url.pathname === '/v1/entries') {
       const after = Number(url.searchParams.get('after_entry_id') ?? 0),
+        before = url.searchParams.has('before_entry_id')
+          ? Number(url.searchParams.get('before_entry_id'))
+          : Number.POSITIVE_INFINITY,
         limit = Number(url.searchParams.get('limit'));
       const entries = [...this.entries.values()]
-        .filter((e) => e.id > after)
+        .filter((e) => e.id > after && e.id < before)
         .sort((a, b) =>
           url.searchParams.get('direction') === 'desc'
             ? b.id - a.id
@@ -378,14 +381,18 @@ export class FakeUpstream {
     throw new Error(`Unexpected mock endpoint: ${url.pathname}`);
   };
 }
-export async function serviceFixture(yaml = '', upstream = new FakeUpstream()) {
+export async function serviceFixture(
+  yaml = '',
+  upstream = new FakeUpstream(),
+  options: { now?: () => number } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'mfai-service-'));
   const service = await createService(
     writeConfiguration(
       root,
       config(`miniflux:\n  max_requests_per_second: 100000\n${yaml}`),
     ),
-    { root, fetch: upstream.fetch, logger: { log() {} } },
+    { root, fetch: upstream.fetch, logger: { log() {} }, now: options.now },
   );
   const app = buildServer(service);
   await app.ready();
