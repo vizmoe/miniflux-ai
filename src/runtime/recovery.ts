@@ -220,12 +220,14 @@ export class EntryRecovery {
           }
           signal.throwIfAborted();
           if (!this.gate()) throw new ApiError(503, 'ingestion_not_ready');
-          outcome = await this.applyDecision(
+          const applied = await this.applyDecision(
             entry,
             inspected,
             decision,
             signal,
           );
+          outcome = applied.outcome;
+          failure = applied.error;
         } catch (error) {
           if (signal.aborted || !this.gate()) throw error;
           failure = safeWorkError(error).detail;
@@ -251,20 +253,28 @@ export class EntryRecovery {
     inspected: Inspection,
     decision: 'unchanged' | 'restored' | 'regenerated',
     signal: AbortSignal,
-  ): Promise<RecoveryOutcome> {
+  ): Promise<{ outcome: RecoveryOutcome; error?: LastError }> {
     if (decision === 'regenerated') {
       await this.regenerate(entry, inspected, signal);
-      return decision;
+      return { outcome: decision };
     }
     this.repository.establishSourceFingerprint(
       entry.entry_id,
       inspected.fingerprint,
     );
     if (decision === 'restored') {
-      if (this.repository.activeRender(entry.entry_id)) return 'busy';
+      if (this.repository.activeRender(entry.entry_id))
+        return { outcome: 'busy' };
+      if (entry.rendered_generation < entry.render_generation) {
+        const terminal = this.repository.terminalRenderError(
+          entry.entry_id,
+          entry.render_generation,
+        );
+        if (terminal) return { outcome: 'failed', error: terminal };
+      }
       this.repository.requestRender(entry.entry_id, retrySnapshot(this.config));
     }
-    return decision;
+    return { outcome: decision };
   }
   private async regenerate(
     entry: Entry,

@@ -27,7 +27,7 @@ for (const [tag, attrs] of Object.entries({
 }))
   allowed.set(tag, new Set(attrs.split(' ')));
 const iframeHosts = new Set(
-  'bandcamp.com cdn.embedly.com dailymotion.com open.spotify.com player.bilibili.com player.twitch.tv player.vimeo.com soundcloud.com vk.com w.soundcloud.com youtube-nocookie.com youtube.com'.split(
+  'bandcamp.com cdn.embedly.com dailymotion.com framatube.org open.spotify.com player.bilibili.com player.twitch.tv player.vimeo.com soundcloud.com vk.com w.soundcloud.com youtube-nocookie.com youtube.com'.split(
     ' ',
   ),
 );
@@ -120,26 +120,35 @@ function sourceResource(value: string, baseUrl: string): string | null {
 
 type Resource = (value: string) => string | null;
 function iframeResource(value: string): string | null {
+  const protocolRelative = value.startsWith('//');
+  let url: URL;
   try {
-    const url = new URL(value),
-      host = url.hostname.replace(/^www\./, '');
-    if (!iframeHosts.has(host)) return null;
-    if (host === 'youtube.com' && url.pathname.startsWith('/embed/')) {
-      url.hostname = 'www.youtube-nocookie.com';
-      value = url.toString();
-    }
-    if (
-      host === 'player.vimeo.com' &&
-      url.pathname.startsWith('/video/') &&
-      !url.searchParams.has('dnt')
-    ) {
-      url.searchParams.set('dnt', '1');
-      value = url.toString();
-    }
-    return value;
+    url = new URL(protocolRelative ? `https:${value}` : value);
   } catch {
     return null;
   }
+  if (
+    !protocolRelative &&
+    url.protocol !== 'http:' &&
+    url.protocol !== 'https:'
+  )
+    return null;
+  const host = url.host.replace(/^www\./, '');
+  if (!host || !iframeHosts.has(host)) return null;
+  if (host === 'youtube.com' && url.pathname.startsWith('/embed/')) {
+    return `https://www.youtube-nocookie.com/embed/${url.pathname.slice('/embed/'.length)}${url.search}`;
+  }
+  if (
+    host === 'player.vimeo.com' &&
+    url.pathname.startsWith('/video/') &&
+    !url.searchParams.has('dnt')
+  ) {
+    url.searchParams.set('dnt', '1');
+    return protocolRelative
+      ? url.toString().slice('https:'.length)
+      : url.toString();
+  }
+  return value;
 }
 function srcsetResource(value: string, resource: Resource): string | null {
   const candidates = srcsetCandidates(value).flatMap(([url, descriptor]) => {

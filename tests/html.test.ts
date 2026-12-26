@@ -490,4 +490,48 @@ describe('editorial units and Feature validation', () => {
       canonicalSanitizerTree(sanitize(safe, 'https://source.test/article')),
     ).toEqual(canonicalSanitizerTree(safe));
   });
+
+  it('preserves protocol-relative allowlisted iframes and rejects non-http iframe schemes', () => {
+    const bilibili =
+      '<p>Video</p><iframe src="//player.bilibili.com/player.html?isOutside=true&amp;aid=1&amp;bvid=BV1xx" frameborder="no" allowfullscreen="true"></iframe>';
+    const cleanedBilibili = sanitize(bilibili, 'https://source.test/article');
+    expect(
+      parseSource(cleanedBilibili).querySelector('iframe')?.getAttribute('src'),
+    ).toBe('//player.bilibili.com/player.html?isOutside=true&aid=1&bvid=BV1xx');
+    expect(canonicalSanitizerTree(cleanedBilibili)).toEqual(
+      canonicalSanitizerTree(bilibili),
+    );
+
+    const framatube =
+      '<iframe src="//framatube.org/videos/embed/abc"></iframe>';
+    expect(
+      parseSource(sanitize(framatube, 'https://source.test/article'))
+        .querySelector('iframe')
+        ?.getAttribute('src'),
+    ).toBe('//framatube.org/videos/embed/abc');
+
+    const ytProtoRel =
+      '<iframe src="//www.youtube.com/embed/123?start=10"></iframe>';
+    expect(
+      parseSource(sanitize(ytProtoRel, 'https://source.test/article'))
+        .querySelector('iframe')
+        ?.getAttribute('src'),
+    ).toBe('https://www.youtube-nocookie.com/embed/123?start=10');
+
+    const vimeoProtoRel =
+      '<iframe src="//player.vimeo.com/video/123"></iframe>';
+    expect(
+      parseSource(sanitize(vimeoProtoRel, 'https://source.test/article'))
+        .querySelector('iframe')
+        ?.getAttribute('src'),
+    ).toBe('//player.vimeo.com/video/123?dnt=1');
+
+    const badSchemes =
+      '<iframe src="ftp://youtube.com/embed/123"></iframe><iframe src="javascript://player.bilibili.com/%0aalert(1)"></iframe>';
+    expect(
+      parseSource(
+        sanitize(badSchemes, 'https://source.test/article'),
+      ).querySelectorAll('iframe'),
+    ).toHaveLength(0);
+  });
 });
