@@ -16,15 +16,16 @@ export interface SourceProjection {
 export interface SourceReader {
   load(entryId: number, signal?: AbortSignal): Promise<SourceProjection>;
 }
-export function sourceFingerprint(source: SourceProjection): string {
+export function sourceFingerprintFromRoot(
+  title: string,
+  root: HTMLElement,
+): string {
   return createHash('sha256')
-    .update(
-      JSON.stringify([
-        source.title,
-        computeSourceIntegritySignature(source.content),
-      ]),
-    )
+    .update(JSON.stringify([title, computeSourceIntegritySignature(root)]))
     .digest('hex');
+}
+export function sourceFingerprint(source: SourceProjection): string {
+  return sourceFingerprintFromRoot(source.title, parseSource(source.content));
 }
 export function assertSourceCurrent(
   fingerprint: string | null,
@@ -69,11 +70,14 @@ export class MinifluxSourceReader implements SourceReader {
     const root = parseSource(current.content);
     const markers = projectSource(root, ownership);
     const source = { title, content: root.innerHTML };
+    const fingerprint = markers.length
+      ? sourceFingerprint(source)
+      : sourceFingerprintFromRoot(title, root);
     return {
       source,
       stored: current,
       markers,
-      fingerprint: sourceFingerprint(source),
+      fingerprint,
     };
   }
 }

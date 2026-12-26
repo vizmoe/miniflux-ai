@@ -115,6 +115,23 @@ export class EntryStore {
     );
   }
 
+  checkedEntries(
+    updates: ReadonlyArray<{ id: number; outcome: string }>,
+  ): void {
+    if (!updates.length) return;
+    this.db.transaction(() => {
+      const checkedAt = this.now();
+      for (const { id, outcome } of updates) {
+        this.db.run(
+          'UPDATE entries SET recovery_checked_at=?,recovery_outcome=? WHERE entry_id=?',
+          checkedAt,
+          outcome,
+          id,
+        );
+      }
+    });
+  }
+
   activeRender(entryId: number): boolean {
     return Boolean(
       this.db.get(

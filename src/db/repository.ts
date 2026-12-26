@@ -78,6 +78,11 @@ export class Repository {
   checkedEntry(id: number, outcome: string): void {
     this.entries.checkedEntry(id, outcome);
   }
+  checkedEntries(
+    updates: ReadonlyArray<{ id: number; outcome: string }>,
+  ): void {
+    this.entries.checkedEntries(updates);
+  }
   activeRender(entryId: number): boolean {
     return this.entries.activeRender(entryId);
   }

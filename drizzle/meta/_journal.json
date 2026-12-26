@@ -36,6 +36,13 @@
       "when": 1791734056273,
       "tag": "0004_entry_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798309901635,
+      "tag": "0005_recovery_and_task_indexes",
+      "breakpoints": true
     }
   ]
 }

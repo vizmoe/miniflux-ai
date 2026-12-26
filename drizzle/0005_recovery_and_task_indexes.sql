@@ -1,0 +1,5 @@
+DROP INDEX `entries_recovery_due`;--> statement-breakpoint
+CREATE INDEX `entries_recovery_rendered_due` ON `entries` (`recovery_checked_at`,`entry_id`,`created_at`) WHERE ("entries"."recovery_outcome" IS NULL OR "entries"."recovery_outcome" <> 'missing') AND "entries"."render_generation" > 0;--> statement-breakpoint
+CREATE INDEX `entries_recovery_rendered_created` ON `entries` (`created_at`,`entry_id`) WHERE ("entries"."recovery_outcome" IS NULL OR "entries"."recovery_outcome" <> 'missing') AND "entries"."render_generation" > 0;--> statement-breakpoint
+CREATE INDEX `entries_recovery_cold_due` ON `entries` (`recovery_checked_at`,`entry_id`) WHERE ("entries"."recovery_outcome" IS NULL OR "entries"."recovery_outcome" <> 'missing') AND "entries"."render_generation" = 0;--> statement-breakpoint
+CREATE INDEX `tasks_entry_type_id` ON `tasks` (`entry_id`,`type`,`id`);

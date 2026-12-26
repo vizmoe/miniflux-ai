@@ -5,7 +5,7 @@ import type { LanguageAnalyzer, LanguageEvidence } from '../lang/review.js';
 import type { CompactEntry } from '../shared/contracts/index.js';
 import { WorkError } from '../shared/errors.js';
 import { nonempty, parseInstant, safeId } from '../shared/primitives.js';
-import { sourceFingerprint } from '../source/index.js';
+import { sourceFingerprintFromRoot } from '../source/index.js';
 
 export type RejectionReason =
   | 'entry_metadata_invalid'
@@ -82,7 +82,7 @@ export function normalizeEntry(
     blocks = plan.blocks;
   const language = detector.prepare(entry.data.title, blocks);
   return {
-    fingerprint: sourceFingerprint(entry.data),
+    fingerprint: sourceFingerprintFromRoot(entry.data.title, root),
     entry: {
       entry_id: id,
       feed_id: feed.data.id,
