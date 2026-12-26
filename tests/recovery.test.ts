@@ -757,4 +757,93 @@ describe('periodic Entry recovery', () => {
       ),
     ).toHaveLength(3);
   });
+
+  it('does not infinitely enqueue render tasks after a non-retryable dead render on the same generation', async () => {
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+    );
+    fixtures.push(f);
+    await f.prepare();
+    // Seed an entry with an untrusted iframe that fails pre_put_sanitizer deterministically.
+    const badIframeEntry = {
+      ...entry(1),
+      content:
+        '<p>This English article contains an untrusted iframe that cannot survive sanitizer preflight safely.</p><iframe src="https://untrusted.example/embed"></iframe>',
+    };
+    f.upstream.entries.set(1, structuredClone(badIframeEntry));
+    await f.service.ingest.poll();
+    await f.drain();
+
+    const deadAfterInitial = f.service.repository.listTasks({
+      type: 'render',
+      state: 'dead',
+      entry_id: 1,
+    });
+    expect(deadAfterInitial).toHaveLength(1);
+    expect(deadAfterInitial[0]!.last_error).toMatchObject({
+      code: 'render_integrity_failed',
+      integrity_stage: 'pre_put_sanitizer',
+      retryable: false,
+    });
+
+    // Repeated recovery checks must NOT spawn additional render tasks for the same generation.
+    expect(await f.service.recovery.check(1)).toBe('failed');
+    expect(await f.service.recovery.check(1)).toBe('failed');
+    expect(
+      f.service.repository.listTasks({ type: 'render', entry_id: 1 }),
+    ).toHaveLength(1);
+
+    // Explicit requeue resets the dead render task to pending and lets it run again.
+    const requeued = f.service.repository.requeue(deadAfterInitial[0]!.id);
+    expect(requeued.id).toBe(deadAfterInitial[0]!.id);
+    expect(requeued.state).toBe('pending');
+    expect(requeued.attempts).toBe(0);
+    expect(await f.service.recovery.check(1)).toBe('busy');
+    await f.drain();
+    expect(f.service.repository.task(requeued.id)).toMatchObject({
+      state: 'dead',
+      attempts: 1,
+    });
+    expect(await f.service.recovery.check(1)).toBe('failed');
+    expect(
+      f.service.repository.listTasks({ type: 'render', entry_id: 1 }),
+    ).toHaveLength(1);
+
+    // Once upstream source changes (fixing the untrusted iframe), recovery regenerates and renders cleanly.
+    f.upstream.entries.set(1, {
+      ...badIframeEntry,
+      content:
+        '<p>This updated English article removes the untrusted iframe and now renders cleanly.</p>',
+    });
+    expect(await f.service.recovery.check(1)).toBe('regenerated');
+    await f.drain();
+    expect(f.upstream.entries.get(1)!.content).toContain('完整的译文内容。');
+  });
+
+  it('still allows recovery to retry a render task that died from retryable transient errors', async () => {
+    const f = await setup();
+    f.upstream.entries.set(1, structuredClone(f.original));
+    // Simulate a failed render generation whose task died from a retryable 503 outage.
+    const failed = f.service.repository.requestRender(
+      1,
+      retrySnapshot(f.service.config),
+    );
+    f.service.db.run(
+      "UPDATE tasks SET state='dead',last_error=? WHERE id=?",
+      JSON.stringify({
+        schema_version: 1,
+        code: 'miniflux_unavailable',
+        failure_class: 'upstream_5xx',
+        http_status: 503,
+        retryable: true,
+        upstream_request_id: null,
+        miniflux_version: null,
+        integrity_stage: null,
+      }),
+      failed.id,
+    );
+    expect(await f.service.recovery.check(1)).toBe('restored');
+    await f.drain();
+    expect(f.upstream.entries.get(1)!.content).toContain('完整的译文内容。');
+  });
 });

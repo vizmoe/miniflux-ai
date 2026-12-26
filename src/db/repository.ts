@@ -81,6 +81,9 @@ export class Repository {
   activeRender(entryId: number): boolean {
     return this.entries.activeRender(entryId);
   }
+  terminalRenderError(entryId: number, renderGeneration: number) {
+    return this.entries.terminalRenderError(entryId, renderGeneration);
+  }
   establishSourceFingerprint(id: number, fingerprint: string): void {
     this.entries.establishSourceFingerprint(id, fingerprint);
   }

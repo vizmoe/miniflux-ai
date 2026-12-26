@@ -1,6 +1,8 @@
 import {
   compactEntrySchema,
+  lastErrorSchema,
   type CompactEntry,
+  type LastError,
 } from '../shared/contracts/index.js';
 import { WorkError } from '../shared/errors.js';
 import { canonicalJson, safeId } from '../shared/primitives.js';
@@ -120,6 +122,22 @@ export class EntryStore {
         entryId,
       ),
     );
+  }
+
+  terminalRenderError(
+    entryId: number,
+    renderGeneration: number,
+  ): LastError | null {
+    if (renderGeneration <= 0) return null;
+    const row = this.db.get<{ state: string; last_error: string | null }>(
+      "SELECT state, last_error FROM tasks WHERE entry_id=? AND dedup_key=? AND type='render' ORDER BY id DESC LIMIT 1",
+      entryId,
+      `render:${entryId}:${renderGeneration}`,
+    );
+    if (row?.state !== 'dead' || !row.last_error) return null;
+    const parsed = lastErrorSchema.safeParse(JSON.parse(row.last_error));
+    if (!parsed.success || parsed.data.retryable) return null;
+    return parsed.data;
   }
 
   establishSourceFingerprint(id: number, fingerprint: string): void {
