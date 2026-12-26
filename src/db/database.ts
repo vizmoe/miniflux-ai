@@ -1,14 +1,79 @@
-import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Sqlite from 'better-sqlite3';
 import { flockSync } from 'fs-ext';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import {
   INSTANCE_LOCK_FILE,
   SQLITE_DATABASE_FILE,
 } from '../shared/constants.js';
+
+interface MigrationJournal {
+  entries: Array<{
+    tag: string;
+    when: number;
+  }>;
+}
+
+/**
+ * Applies Drizzle-generated SQL migrations natively via better-sqlite3,
+ * maintaining byte-compatible `__drizzle_migrations` metadata without loading
+ * `drizzle-orm` (~90-130 MiB RSS spike) into the production runtime.
+ */
+export function applyMigrations(
+  sqlite: Sqlite.Database,
+  migrationsFolder: string,
+): void {
+  const journalPath = join(migrationsFolder, 'meta', '_journal.json');
+  const journal = JSON.parse(
+    readFileSync(journalPath, 'utf8'),
+  ) as MigrationJournal;
+  const migrations = journal.entries.map((entry) => {
+    const raw = readFileSync(
+      join(migrationsFolder, `${entry.tag}.sql`),
+      'utf8',
+    );
+    return {
+      statements: raw.split('--> statement-breakpoint'),
+      createdAt: entry.when,
+      hash: createHash('sha256').update(raw).digest('hex'),
+    };
+  });
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
+      id SERIAL PRIMARY KEY,
+      hash text NOT NULL,
+      created_at numeric
+    )
+  `);
+  const last = sqlite
+    .prepare(
+      'SELECT id, hash, created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1',
+    )
+    .get() as { created_at: number | string } | undefined;
+  const lastCreatedAt =
+    last === undefined ? -Infinity : Number(last.created_at);
+  const record = sqlite.prepare(
+    'INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)',
+  );
+  sqlite.transaction(() => {
+    for (const migration of migrations) {
+      if (lastCreatedAt < migration.createdAt) {
+        for (const statement of migration.statements) {
+          if (statement.trim()) sqlite.exec(statement);
+        }
+        record.run(migration.hash, migration.createdAt);
+      }
+    }
+  })();
+}
 
 /** Owns the kernel lock for its entire lifetime, including all migrations. */
 export class Database {
@@ -48,11 +113,12 @@ export class Database {
       this.sqlite.pragma('busy_timeout = 5000');
       this.sqlite.pragma('foreign_keys = ON');
       this.sqlite.pragma('synchronous = NORMAL');
+      this.sqlite.pragma('cache_size = -2000');
       const migrationsFolder = resolve(
         dirname(fileURLToPath(import.meta.url)),
         '../../drizzle',
       );
-      migrate(drizzle(this.sqlite), { migrationsFolder });
+      applyMigrations(this.sqlite, migrationsFolder);
     } catch (error) {
       this.sqlite?.close();
       flockSync(this.lockFd, 'un');

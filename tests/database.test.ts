@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { Database } from '../src/db/database.js';
+import { applyMigrations, Database } from '../src/db/database.js';
 import { Repository } from '../src/db/repository.js';
 import {
   backfillSpecs,
@@ -59,6 +65,17 @@ afterEach(() => {
   }
 });
 
+it('keeps drizzle-orm out of runtime dependencies', () => {
+  const pkg = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  expect(pkg.dependencies?.['drizzle-orm']).toBeUndefined();
+  expect(pkg.devDependencies?.['drizzle-orm']).toBeDefined();
+});
+
 it('keeps all recovered migration files byte-for-byte compatible', () => {
   const expected = JSON.parse(
     readFileSync(
@@ -74,18 +91,96 @@ it('keeps all recovered migration files byte-for-byte compatible', () => {
     ).toBe(hash);
 });
 
-it('migrates a fresh database, persists data, and enforces one writer', () => {
+it('migrates a fresh database, persists data, tunes cache_size, and enforces one writer', () => {
   const { root, db, repository } = setup();
   expect(db.ping()).toBe(true);
-  expect(
-    db.get<{ n: number }>('SELECT count(*) AS n FROM __drizzle_migrations')!.n,
-  ).toBe(5);
+  expect(db.sqlite.pragma('cache_size', { simple: true })).toBe(-2000);
+  const applied = db.all<{ hash: string; created_at: number }>(
+    'SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at',
+  );
+  expect(applied).toHaveLength(5);
+  const journal = JSON.parse(
+    readFileSync(
+      new URL('../drizzle/meta/_journal.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { entries: Array<{ tag: string; when: number }> };
+  expect(applied).toEqual(
+    journal.entries.map((entry) => ({
+      hash: createHash('sha256')
+        .update(
+          readFileSync(
+            new URL(`../drizzle/${entry.tag}.sql`, import.meta.url),
+            'utf8',
+          ),
+        )
+        .digest('hex'),
+      created_at: entry.when,
+    })),
+  );
   expect(() => new Database(root)).toThrow('instance_lock_unavailable');
   expect(repository.entry(1)?.source_title).toBe('Article');
   db.close();
   const reopened = new Database(root);
+  expect(
+    reopened.get<{ n: number }>(
+      'SELECT count(*) AS n FROM __drizzle_migrations',
+    )!.n,
+  ).toBe(5);
   expect(new Repository(reopened).entry(1)?.source_title).toBe('Article');
   reopened.close();
+});
+
+it('applies incremental migrations atomically and rolls back failed SQL migrations', () => {
+  const { root, db } = setup();
+  const folder = join(root, 'custom-migrations');
+  mkdirSync(join(folder, 'meta'), { recursive: true });
+  writeFileSync(
+    join(folder, 'meta', '_journal.json'),
+    JSON.stringify({
+      entries: [
+        { tag: '0000_init', when: 100 },
+        { tag: '0001_add_table', when: 9_999_999_999_999 },
+      ],
+    }),
+  );
+  writeFileSync(join(folder, '0000_init.sql'), 'SELECT 1;');
+  writeFileSync(
+    join(folder, '0001_add_table.sql'),
+    'CREATE TABLE temp_migration_probe (id INTEGER PRIMARY KEY);\n--> statement-breakpoint\nINSERT INTO temp_migration_probe (id) VALUES (42);',
+  );
+  applyMigrations(db.sqlite, folder);
+  expect(
+    db.get<{ id: number }>('SELECT id FROM temp_migration_probe')?.id,
+  ).toBe(42);
+  // Re-running is idempotent and skips already-applied timestamps.
+  applyMigrations(db.sqlite, folder);
+  expect(
+    db.get<{ n: number }>('SELECT count(*) AS n FROM __drizzle_migrations')!.n,
+  ).toBe(6);
+
+  // Failing migration rolls back partial DDL/DML and leaves __drizzle_migrations unchanged.
+  writeFileSync(
+    join(folder, 'meta', '_journal.json'),
+    JSON.stringify({
+      entries: [
+        { tag: '0000_init', when: 100 },
+        { tag: '0001_add_table', when: 9_999_999_999_999 },
+        { tag: '0002_bad', when: 10_000_000_000_000 },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(folder, '0002_bad.sql'),
+    'INSERT INTO temp_migration_probe (id) VALUES (99);\n--> statement-breakpoint\nTHIS IS INVALID SQL;',
+  );
+  expect(() => applyMigrations(db.sqlite, folder)).toThrow();
+  expect(db.all<{ id: number }>('SELECT id FROM temp_migration_probe')).toEqual(
+    [{ id: 42 }],
+  );
+  expect(
+    db.get<{ n: number }>('SELECT count(*) AS n FROM __drizzle_migrations')!.n,
+  ).toBe(6);
 });
 
 it('rolls back writes and emits observations only after commit', () => {
