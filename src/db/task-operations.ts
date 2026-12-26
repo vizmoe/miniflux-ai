@@ -130,6 +130,7 @@ export class TaskOperations {
       this.tasks.updateRelated(task, false);
       if (task.type === 'generate_artifacts')
         this.artifacts.requeueFailedFeatures(task.entry_id!, id);
+      this.tasks.notifyQueued();
       return this.tasks.task(id)!;
     });
   }

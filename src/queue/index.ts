@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Repository, Task } from '../db/repository.js';
+import { QUEUE_POLL_FALLBACK_MS } from '../shared/constants.js';
 import type { TaskType } from '../shared/contracts/index.js';
 import { digestStats, type CallStat } from '../shared/stats.js';
 import { LeaseLost, safeWorkError, WorkError } from '../shared/errors.js';
@@ -22,7 +23,10 @@ export class Queue {
     }
   >();
   private claimTimer?: ReturnType<typeof setInterval>;
+  private delayTimer?: ReturnType<typeof setTimeout>;
   private reaperTimer?: ReturnType<typeof setInterval>;
+  private wakeScheduled = false;
+  private running = false;
   private stopped = false;
   constructor(
     private readonly repository: Repository,
@@ -37,12 +41,16 @@ export class Queue {
   ) {}
   start(): void {
     this.stopped = false;
-    this.claimTimer = setInterval(() => this.tick(), 100);
+    this.running = true;
+    this.claimTimer = setInterval(() => this.tick(), QUEUE_POLL_FALLBACK_MS);
     this.reaperTimer = setInterval(
       () => {
         try {
           const count = this.repository.reap();
-          if (count) this.options.terminal();
+          if (count) {
+            this.options.terminal();
+            this.wake();
+          }
         } catch {
           /* retry the repository on the next bounded pass */
         }
@@ -50,6 +58,35 @@ export class Queue {
       Math.max(1, Math.floor(this.options.leaseMs / 3)),
     );
     this.tick();
+  }
+  wake(): void {
+    if (!this.running || this.stopped || this.wakeScheduled) return;
+    this.wakeScheduled = true;
+    queueMicrotask(() => {
+      this.wakeScheduled = false;
+      if (this.running && !this.stopped) this.tick();
+    });
+  }
+  private scheduleDelayedWake(): void {
+    if (this.delayTimer) {
+      clearTimeout(this.delayTimer);
+      this.delayTimer = undefined;
+    }
+    if (
+      !this.running ||
+      this.stopped ||
+      !this.options.gate() ||
+      this.active.size >= this.options.concurrency
+    )
+      return;
+    const next = this.repository.nextDelayedRunAfter();
+    if (next === null) return;
+    const waitMs = Math.max(1, next - this.repository.now());
+    if (waitMs >= QUEUE_POLL_FALLBACK_MS) return;
+    this.delayTimer = setTimeout(() => {
+      this.delayTimer = undefined;
+      if (this.running && !this.stopped) this.tick();
+    }, waitMs);
   }
   tick(): void {
     if (this.stopped || !this.options.gate()) return;
@@ -80,9 +117,11 @@ export class Queue {
           .finally(() => {
             clearInterval(renew);
             this.active.delete(task.id);
+            this.wake();
           });
         this.active.set(task.id, { task, controller, calls, renew, promise });
       }
+      this.scheduleDelayedWake();
     } catch {
       /* a failed claim consumes no attempt; the transaction has rolled back */
     }
@@ -141,7 +180,12 @@ export class Queue {
   }
   async stop(graceMs: number): Promise<void> {
     this.stopped = true;
+    this.running = false;
     if (this.claimTimer) clearInterval(this.claimTimer);
+    if (this.delayTimer) {
+      clearTimeout(this.delayTimer);
+      this.delayTimer = undefined;
+    }
     if (this.reaperTimer) clearInterval(this.reaperTimer);
     const timeout = new AbortController();
     await Promise.race([

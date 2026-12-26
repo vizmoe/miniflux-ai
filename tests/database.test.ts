@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   mkdirSync,
   mkdtempSync,
@@ -19,6 +19,7 @@ import {
 import { parseConfig } from '../src/config/index.js';
 import { emptyBackfillProgress } from '../src/shared/contracts/index.js';
 import { LeaseLost, WorkError } from '../src/shared/errors.js';
+import { Queue } from '../src/queue/index.js';
 import type { CompactEntry } from '../src/shared/contracts/index.js';
 
 const config = parseConfig(
@@ -292,5 +293,65 @@ describe('durable queue contracts', () => {
     expect(repository.task(background.id)?.state).toBe('dead');
     expect(repository.requeue(background.id).attempts).toBe(0);
     expect(repository.task(background.id)?.state).toBe('pending');
+  });
+
+  it('skips BEGIN IMMEDIATE transactions when claiming from an empty queue and wakes immediately on enqueue', async () => {
+    const { db, repository } = setup();
+    const txSpy = vi.spyOn(db, 'transaction');
+
+    // Empty queue claim must not enter db.transaction() (BEGIN IMMEDIATE).
+    expect(repository.claim(2, 1000)).toBeUndefined();
+    expect(txSpy).toHaveBeenCalledTimes(0);
+
+    // Event-driven Queue wakes immediately when a task is enqueued and schedules delayed run_after tasks.
+    const realRepo = new Repository(db);
+    const executed: number[] = [];
+    const queue = new Queue(
+      realRepo,
+      {
+        generate_artifacts: async () => {},
+        render: async (task) => {
+          executed.push(task.id);
+          realRepo.settle(task, 'done');
+        },
+        digest: async () => {},
+        ingest_backfill: async () => {},
+      },
+      {
+        concurrency: 2,
+        leaseMs: 1000,
+        gate: () => true,
+        terminal: () => {},
+      },
+    );
+    realRepo.observe.taskQueued = () => queue.wake();
+    queue.start();
+    try {
+      const immediate = realRepo.requestRender(1, retrySnapshot(config));
+      await vi.waitFor(() => expect(executed).toEqual([immediate.id]), {
+        timeout: 500,
+      });
+
+      const delayed = realRepo.createTask(
+        'render',
+        'render:1:delayed',
+        1,
+        {
+          schema_version: 1,
+          render_generation: 2,
+          retry_policy: retrySnapshot(config),
+        },
+        null,
+        0,
+        Date.now() + 50,
+      );
+      expect(realRepo.nextDelayedRunAfter()).toBe(delayed.run_after);
+      await vi.waitFor(
+        () => expect(executed).toEqual([immediate.id, delayed.id]),
+        { timeout: 1000 },
+      );
+    } finally {
+      await queue.stop(500);
+    }
   });
 });

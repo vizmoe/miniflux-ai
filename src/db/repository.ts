@@ -187,6 +187,9 @@ export class Repository {
   claim(concurrency: number, leaseMs: number): Task | undefined {
     return this.tasks.claim(concurrency, leaseMs);
   }
+  nextDelayedRunAfter(): number | null {
+    return this.tasks.nextDelayedRunAfter();
+  }
   renew(task: Task, leaseMs: number): void {
     this.tasks.renew(task, leaseMs);
   }

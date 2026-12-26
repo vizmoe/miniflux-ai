@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { readServerEndpoint } from '../src/config/endpoint.js';
 import { config, writeConfiguration } from './helpers.js';
 
 it.each(['::1', '::'])(
@@ -56,3 +57,37 @@ it.each(['::1', '::'])(
     }
   },
 );
+
+it('reads server endpoints via the lightweight parser and falls back to YAML for flow/alias configs', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mfai-endpoint-'));
+  try {
+    const simplePath = join(root, 'simple.yaml');
+    writeFileSync(
+      simplePath,
+      'miniflux:\n  base_url: http://example.test\nserver:\n  bind_address: "::1" # ipv6\n  port: 9091 # custom\n',
+    );
+    expect(await readServerEndpoint(simplePath)).toEqual({
+      bind_address: '::1',
+      port: 9091,
+    });
+
+    const defaultsPath = join(root, 'defaults.yaml');
+    writeFileSync(defaultsPath, 'miniflux:\n  base_url: http://example.test\n');
+    expect(await readServerEndpoint(defaultsPath)).toEqual({
+      bind_address: '0.0.0.0',
+      port: 8080,
+    });
+
+    const flowPath = join(root, 'flow.yaml');
+    writeFileSync(
+      flowPath,
+      'server: { bind_address: "127.0.0.1", port: 8888 }\n',
+    );
+    expect(await readServerEndpoint(flowPath)).toEqual({
+      bind_address: '127.0.0.1',
+      port: 8888,
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

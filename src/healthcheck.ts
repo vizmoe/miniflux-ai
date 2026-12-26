@@ -1,20 +1,34 @@
-import { isIP } from 'node:net';
+import { get } from 'node:http';
 import { argumentsOf } from './config/cli.js';
-import { YamlConfiguration } from './config/store.js';
+import { readServerEndpoint } from './config/endpoint.js';
+
+function probe(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const req = get(
+      { host, port, path: '/healthz', timeout: 4000 },
+      (response) => {
+        response.resume();
+        const code = response.statusCode ?? 0;
+        resolve(code >= 200 && code < 300);
+      },
+    );
+    req.once('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.once('error', () => resolve(false));
+  });
+}
+
 try {
-  const { config } = new YamlConfiguration(argumentsOf().path).read();
-  const bind = config.server.bind_address;
+  const { bind_address, port } = await readServerEndpoint(argumentsOf().path);
   const loopback: Record<string, string> = {
     '0.0.0.0': '127.0.0.1',
     '::': '::1',
   };
-  const host = loopback[bind] ?? bind;
-  const authority = isIP(host) === 6 ? `[${host}]` : host;
-  const response = await fetch(
-    `http://${authority}:${config.server.port}/healthz`,
-    { signal: AbortSignal.timeout(4000) },
-  );
-  process.exitCode = response.ok ? 0 : 1;
+  const host = loopback[bind_address] ?? bind_address;
+  const ok = await probe(host, port);
+  process.exitCode = ok ? 0 : 1;
 } catch {
   process.exitCode = 1;
 }

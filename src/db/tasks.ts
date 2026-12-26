@@ -168,7 +168,29 @@ export class TaskStore {
       this.now(),
       this.now(),
     );
+    this.notifyQueued();
     return this.task(Number(result.lastInsertRowid))!;
+  }
+
+  notifyQueued(): void {
+    this.db.afterCommit(() => this.observe().taskQueued?.());
+  }
+
+  nextDelayedRunAfter(now = this.now()): number | null {
+    const row = this.db.get<{ next: number | null }>(
+      "SELECT min(run_after) AS next FROM tasks WHERE state='pending' AND run_after > ?",
+      now,
+    );
+    return row?.next ?? null;
+  }
+
+  private hasDuePending(now: number): boolean {
+    return Boolean(
+      this.db.get(
+        "SELECT 1 FROM tasks WHERE state='pending' AND run_after <= ? LIMIT 1",
+        now,
+      ),
+    );
   }
 
   requestRender(entryId: number, retry: RetryPolicy): Task {
@@ -205,6 +227,8 @@ export class TaskStore {
   }
 
   claim(concurrency: number, leaseMs: number): Task | undefined {
+    // Fast read-only probe avoids acquiring a BEGIN IMMEDIATE write lock on an empty queue.
+    if (!this.hasDuePending(this.now())) return undefined;
     return this.db.transaction(() => {
       const active = this.db.get<{ total: number; background: number }>(
         "SELECT count(*) AS total,coalesce(sum(priority=0),0) AS background FROM tasks WHERE state='leased'",
@@ -368,6 +392,7 @@ export class TaskStore {
           terminal,
           outcome.detail.failure_class === 'tombstoned',
         );
+      if (state === 'pending') this.notifyQueued();
       this.db.afterCommit(() =>
         this.observe().task(
           task.type,
