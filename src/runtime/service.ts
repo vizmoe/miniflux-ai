@@ -74,7 +74,10 @@ export async function createService(
     client,
     config.miniflux.base_url,
     () => {
-      if (started) scheduler?.recovered();
+      if (started) {
+        scheduler?.recovered();
+        queue?.wake();
+      }
     },
     options.now,
   );
@@ -95,7 +98,10 @@ export async function createService(
     config,
     () => ai.health(),
     () => {
-      if (started) scheduler.recovered();
+      if (started) {
+        scheduler.recovered();
+        queue.wake();
+      }
     },
   );
   const gate = () => binding.open && modelSettings.configured;
@@ -214,6 +220,7 @@ export async function createService(
       },
     },
   );
+  repository.observe.taskQueued = () => queue.wake();
   const scheduler: Scheduler = new Scheduler(
     {
       gate,

@@ -5,6 +5,7 @@ export interface RepositoryObserver {
   feature(kind: FeatureKind, state: string): void;
   task(type: TaskType, state: string, duration: number): void;
   digest(job: string, partition: string, state: string): void;
+  taskQueued?(): void;
 }
 
 export function noopObserver(): RepositoryObserver {
