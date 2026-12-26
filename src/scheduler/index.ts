@@ -1,5 +1,8 @@
 import { Cron } from 'croner';
-import { ENTRY_RECOVERY_TICK_MS } from '../shared/constants.js';
+import {
+  ENTRY_RECOVERY_TICK_MS,
+  MAINTENANCE_INTERVAL_MS,
+} from '../shared/constants.js';
 
 export interface SchedulerCallbacks {
   gate(): boolean;
@@ -12,6 +15,7 @@ export interface SchedulerCallbacks {
   activate(): Promise<void>;
   summaries(): Promise<void>;
   digest(jobId: string, occurrence: Date): Promise<void>;
+  maintain?(): Promise<void> | void;
   failed(operation: string): void;
 }
 /** Owns cross-module time/event delivery. Module callbacks own transactions. */
@@ -21,6 +25,7 @@ export class Scheduler {
   private pollTimer?: ReturnType<typeof setInterval>;
   private retryTimer?: ReturnType<typeof setInterval>;
   private recoveryTimer?: ReturnType<typeof setInterval>;
+  private maintenanceTimer?: ReturnType<typeof setInterval>;
   private activationFlight?: Promise<void>;
   private activationRequested = false;
   private polling = false;
@@ -58,6 +63,14 @@ export class Scheduler {
       () => this.run('poll', () => this.poll()),
       this.config.pollIntervalMs,
     );
+    if (this.callbacks.maintain) {
+      this.maintenanceTimer = setInterval(() => {
+        if (this.initialized)
+          this.run('maintenance', async () => {
+            await this.callbacks.maintain?.();
+          });
+      }, MAINTENANCE_INTERVAL_MS);
+    }
     if (this.config.summaryCron)
       this.crons.push(
         new Cron(
@@ -158,6 +171,7 @@ export class Scheduler {
     if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.retryTimer) clearInterval(this.retryTimer);
     if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+    if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
   }
   async drained(): Promise<void> {
     await Promise.allSettled([

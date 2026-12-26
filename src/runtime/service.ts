@@ -237,6 +237,9 @@ export async function createService(
       digest: async (id, occurrence) => {
         await digest.select(id, occurrence.getTime(), 'scheduled');
       },
+      maintain: () => {
+        repository.runMaintenance();
+      },
       failed: (operation) =>
         logger.log('error', 'operation_failed', {
           operation: operation as 'startup',
