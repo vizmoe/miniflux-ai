@@ -31,4 +31,4 @@ USER node
 EXPOSE 8080
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["node", "dist/healthcheck.js", "--config", "/app/config/config.yaml"]
-CMD ["node", "--single-threaded-gc", "dist/main.js", "--config", "/app/config/config.yaml"]
+CMD ["node", "dist/main.js", "--config", "/app/config/config.yaml"]
