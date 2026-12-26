@@ -1,7 +1,7 @@
-import { eld } from 'eld';
 import * as C from '../shared/constants.js';
 import { lexicalUnits, isUsableSourceTitle } from '../html/units.js';
 import type { SemanticBlock } from '../html/blocks.js';
+import { createCompactEldDetector } from './eld-compact.js';
 
 export interface ArticleLanguageFacts {
   primaryLanguage: string | null;
@@ -96,11 +96,7 @@ export function classifyParts(parts: PartEvidence[]): ArticleLanguageFacts {
 export class LanguageDetector {
   constructor(private readonly detector: Detector) {}
   static async create(): Promise<LanguageDetector> {
-    // eld's root entry is dynamic; its shared declaration also covers static entries.
-    const detector = eld.newInstance();
-    if (!('load' in detector) || typeof detector.load !== 'function')
-      throw new Error('language_loader_unavailable');
-    await detector.load(C.ELD_DATABASE);
+    const detector = await createCompactEldDetector(C.ELD_DATABASE);
     return new LanguageDetector(detector);
   }
   analyze(title: string, blocks: SemanticBlock[]): ArticleLanguageFacts {
