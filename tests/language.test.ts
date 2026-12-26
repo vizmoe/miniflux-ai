@@ -1,9 +1,14 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { eld } from 'eld';
 import {
   LanguageDetector,
   classifyParts,
   partEvidence,
 } from '../src/lang/index.js';
+import { createCompactEldDetector } from '../src/lang/eld-compact.js';
+import { ELD_DATABASE } from '../src/shared/constants.js';
 import { lexicalUnits } from '../src/html/units.js';
 
 const detector = (language: string, reliable = true) => ({
@@ -140,5 +145,69 @@ describe('two-stage article-language evidence', () => {
       primaryLanguage: null,
       languageConfidence: null,
     });
+  });
+
+  it('matches the reference ELD medium corpus across all 105k ngrams and multilingual samples', async () => {
+    const compact = await createCompactEldDetector(ELD_DATABASE);
+    const reference = eld.newInstance();
+    await (
+      reference as unknown as { load(name: string): Promise<boolean> }
+    ).load(ELD_DATABASE);
+    const eldSrcDir = join(
+      dirname(fileURLToPath(import.meta.resolve('eld'))),
+      '..',
+    );
+    const { ngramsData } = (await import(
+      pathToFileURL(join(eldSrcDir, 'ngrams', `${ELD_DATABASE}.js`)).href
+    )) as {
+      ngramsData: {
+        type: string;
+        languages: Record<string, string>;
+        ngrams: Record<string, Record<string, number>>;
+      };
+    };
+
+    expect(compact.table.type).toBe(ngramsData.type);
+    const expectedEntries = Object.entries(ngramsData.ngrams);
+    expect(compact.table.keyCount).toBe(expectedEntries.length);
+    let totalPairs = 0;
+    for (const [key, map] of expectedEntries) {
+      const actual = compact.table.lookup(key);
+      const expected = Object.entries(map).map(([k, v]) => [Number(k), v]);
+      totalPairs += expected.length;
+      expect(actual, `ngram ${JSON.stringify(key)}`).toEqual(expected);
+    }
+    expect(compact.table.pairCount).toBe(totalPairs);
+
+    const samples = [
+      '',
+      'a',
+      'hello',
+      "Don't stop believing in reliable software engineering and clear writing.",
+      'The quick brown fox jumps over the lazy dog while testing deterministic language detection.',
+      '这是中文正文用于说明系统如何处理文章内容并保留所有重要信息。',
+      '日本語の文章について説明します。記事の情報を安全に扱うための仕組みです。',
+      '이 서비스는 원본 문서의 내용을 보존하면서 번역과 요약을 독립적으로 생성합니다.',
+      'Bonjour tout le monde, ceci est un article en français avec des accents éàèùç.',
+      'Hallo Welt, dieser Artikel beschreibt eine zuverlässige Architektur auf Deutsch.',
+      'Hola mundo, este texto prueba la detección automática de idiomas en español.',
+      'Привет мир, эта статья проверяет определение русского языка в детекторе.',
+      'مرحبا بالعالم هذه مقالة باللغة العربية لاختبار التعرف على اللغة بدقة عالية.',
+      'สวัสดีชาวโลก บทความนี้ทดสอบการตรวจจับภาษาไทยอย่างแม่นยำ',
+      'Xin chào thế giới, đây là một bài viết bằng tiếng Việt để kiểm tra.',
+      'Ciao mondo, questo testo verifica il rilevamento della lingua italiana.',
+      'Olá mundo, este texto testa a detecção de idioma em português.',
+      'Merhaba dünya, bu metin Türkçe dil algılamasını test etmektedir.',
+      'Emoji 🚀🔥 test with surrogate pairs and English prose afterwards for verification.',
+      'supercalifragilisticexpialidocious'.repeat(4) +
+        ' long word boundary test in English.',
+      '12345 67890 !!! ???',
+    ];
+    for (const sample of samples) {
+      const got = compact.detect(sample);
+      const want = reference.detect(sample);
+      expect(got.language, sample.slice(0, 40)).toBe(want.language);
+      expect(got.isReliable(), sample.slice(0, 40)).toBe(want.isReliable());
+    }
   });
 });
