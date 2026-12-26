@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Config } from '../config/index.js';
@@ -36,6 +37,27 @@ type Inspection = Awaited<ReturnType<MinifluxSourceReader['inspect']>>;
 export type RecoveryOutcome =
   'unchanged' | 'restored' | 'regenerated' | 'busy' | 'missing' | 'failed';
 
+const MAX_VERIFIED_SNAPSHOTS = 65_536;
+
+interface VerifiedSnapshot {
+  feedId: number;
+  renderGeneration: number;
+  renderedGeneration: number;
+  sourceRevision: number;
+  sourceFingerprint: string;
+  sourceTitle: string;
+  renderedTitle: string | null;
+  storedHash: string;
+}
+
+function storedContentHash(stored: StoredEntry): string {
+  return createHash('sha256')
+    .update(stored.title)
+    .update('\0')
+    .update(stored.content)
+    .digest('base64');
+}
+
 function clusterEntryIds(ids: number[], maxGap: number): number[][] {
   const sorted = [...ids].sort((a, b) => a - b);
   const clusters: number[][] = [];
@@ -51,6 +73,7 @@ function clusterEntryIds(ids: number[], maxGap: number): number[][] {
 export class EntryRecovery {
   private flight?: Promise<void>;
   private readonly controller = new AbortController();
+  private readonly verified = new Map<number, VerifiedSnapshot>();
   readonly status = {
     checked: 0,
     restored: 0,
@@ -108,10 +131,20 @@ export class EntryRecovery {
       entries.map((e) => e.entry_id),
       signal,
     );
-    for (const entry of entries) {
-      signal.throwIfAborted();
-      if (!this.gate()) break;
-      await this.check(entry.entry_id, signal, snapshots.get(entry.entry_id));
+    const batchChecks: Array<{ id: number; outcome: RecoveryOutcome }> = [];
+    try {
+      for (const entry of entries) {
+        signal.throwIfAborted();
+        if (!this.gate()) break;
+        await this.check(
+          entry.entry_id,
+          signal,
+          snapshots.get(entry.entry_id),
+          batchChecks,
+        );
+      }
+    } finally {
+      this.repository.checkedEntries(batchChecks);
     }
     this.status.last_scan_at = this.repository.now();
   }
@@ -178,6 +211,12 @@ export class EntryRecovery {
         !artifacts.some((a) => a.kind === 'translation'))
     )
       return 'regenerated';
+    if (
+      !artifacts.length &&
+      !inspection.markers.length &&
+      inspection.stored.title === entry.source_title
+    )
+      return 'unchanged';
     try {
       const proposal = compose(inspection.source, artifacts);
       return proposal.title === inspection.stored.title &&
@@ -192,10 +231,56 @@ export class EntryRecovery {
       throw error;
     }
   }
+  private rememberVerified(
+    entry: Entry,
+    fingerprint: string,
+    storedHash: string,
+  ): void {
+    if (entry.render_generation !== entry.rendered_generation) return;
+    this.verified.delete(entry.entry_id);
+    if (this.verified.size >= MAX_VERIFIED_SNAPSHOTS)
+      this.verified.delete(this.verified.keys().next().value!);
+    this.verified.set(entry.entry_id, {
+      feedId: entry.feed_id,
+      renderGeneration: entry.render_generation,
+      renderedGeneration: entry.rendered_generation,
+      sourceRevision: entry.source_revision,
+      sourceFingerprint: fingerprint,
+      sourceTitle: entry.source_title,
+      renderedTitle: entry.rendered_title,
+      storedHash,
+    });
+  }
+  private matchesVerified(entry: Entry, stored: StoredEntry): boolean {
+    if (
+      entry.source_fingerprint === null ||
+      entry.render_generation !== entry.rendered_generation ||
+      stored.id !== entry.entry_id ||
+      stored.feed_id !== entry.feed_id
+    )
+      return false;
+    const cached = this.verified.get(entry.entry_id);
+    if (
+      !cached ||
+      cached.feedId !== entry.feed_id ||
+      cached.renderGeneration !== entry.render_generation ||
+      cached.renderedGeneration !== entry.rendered_generation ||
+      cached.sourceRevision !== entry.source_revision ||
+      cached.sourceFingerprint !== entry.source_fingerprint ||
+      cached.sourceTitle !== entry.source_title ||
+      cached.renderedTitle !== entry.rendered_title ||
+      cached.storedHash !== storedContentHash(stored)
+    )
+      return false;
+    this.verified.delete(entry.entry_id);
+    this.verified.set(entry.entry_id, cached);
+    return true;
+  }
   async check(
     id: number,
     signal?: AbortSignal,
     snapshot?: StoredEntry,
+    batchChecks?: Array<{ id: number; outcome: RecoveryOutcome }>,
   ): Promise<RecoveryOutcome> {
     signal = AbortSignal.any([
       this.controller.signal,
@@ -210,31 +295,45 @@ export class EntryRecovery {
         try {
           const entry = this.repository.entry(id);
           if (!entry) throw new ApiError(404, 'entry_not_found');
-          let inspected = await this.source.inspect(id, snapshot, signal);
-          let decision = this.decision(entry, inspected);
-          // A batch response can predate a concurrent Write-back. Re-read under
-          // the shared Entry lock before scheduling any correction.
-          if (decision !== 'unchanged' && snapshot) {
-            inspected = await this.source.inspect(id, undefined, signal);
-            decision = this.decision(entry, inspected);
+          const stored = snapshot ?? (await this.client.getEntry(id, signal));
+          if (this.matchesVerified(entry, stored)) {
+            outcome = 'unchanged';
+          } else {
+            let inspected = await this.source.inspect(id, stored, signal);
+            let decision = this.decision(entry, inspected);
+            // A batch response can predate a concurrent Write-back. Re-read under
+            // the shared Entry lock before scheduling any correction.
+            if (decision !== 'unchanged' && snapshot) {
+              inspected = await this.source.inspect(id, undefined, signal);
+              decision = this.decision(entry, inspected);
+            }
+            signal.throwIfAborted();
+            if (!this.gate()) throw new ApiError(503, 'ingestion_not_ready');
+            const applied = await this.applyDecision(
+              entry,
+              inspected,
+              decision,
+              signal,
+            );
+            outcome = applied.outcome;
+            failure = applied.error;
+            if (outcome === 'unchanged')
+              this.rememberVerified(
+                entry,
+                entry.source_fingerprint ?? inspected.fingerprint,
+                storedContentHash(inspected.stored),
+              );
+            else this.verified.delete(id);
           }
-          signal.throwIfAborted();
-          if (!this.gate()) throw new ApiError(503, 'ingestion_not_ready');
-          const applied = await this.applyDecision(
-            entry,
-            inspected,
-            decision,
-            signal,
-          );
-          outcome = applied.outcome;
-          failure = applied.error;
         } catch (error) {
           if (signal.aborted || !this.gate()) throw error;
+          this.verified.delete(id);
           failure = safeWorkError(error).detail;
           outcome =
             failure.failure_class === 'not_found' ? 'missing' : 'failed';
         }
-        this.repository.checkedEntry(id, outcome);
+        if (batchChecks) batchChecks.push({ id, outcome });
+        else this.repository.checkedEntry(id, outcome);
         this.status.checked++;
         if (
           outcome === 'restored' ||
@@ -258,10 +357,12 @@ export class EntryRecovery {
       await this.regenerate(entry, inspected, signal);
       return { outcome: decision };
     }
-    this.repository.establishSourceFingerprint(
-      entry.entry_id,
-      inspected.fingerprint,
-    );
+    if (entry.source_fingerprint === null) {
+      this.repository.establishSourceFingerprint(
+        entry.entry_id,
+        inspected.fingerprint,
+      );
+    }
     if (decision === 'restored') {
       if (this.repository.activeRender(entry.entry_id))
         return { outcome: 'busy' };

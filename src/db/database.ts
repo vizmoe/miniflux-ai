@@ -63,6 +63,7 @@ export function applyMigrations(
   const record = sqlite.prepare(
     'INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)',
   );
+  let applied = 0;
   sqlite.transaction(() => {
     for (const migration of migrations) {
       if (lastCreatedAt < migration.createdAt) {
@@ -70,9 +71,11 @@ export function applyMigrations(
           if (statement.trim()) sqlite.exec(statement);
         }
         record.run(migration.hash, migration.createdAt);
+        applied++;
       }
     }
   })();
+  if (applied > 0) sqlite.pragma('optimize');
 }
 
 /** Owns the kernel lock for its entire lifetime, including all migrations. */

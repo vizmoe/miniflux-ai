@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computeSourceIntegritySignature } from '../src/html/ownership.js';
 import {
   auth,
@@ -845,5 +845,77 @@ describe('periodic Entry recovery', () => {
     expect(await f.service.recovery.check(1)).toBe('restored');
     await f.drain();
     expect(f.upstream.entries.get(1)!.content).toContain('完整的译文内容。');
+  });
+
+  it('uses SHA-256 fast-path to skip HTML parsing on repeated unchanged checks and invalidates on drift or reprocess', async () => {
+    const f = await setup();
+    const inspectSpy = vi.spyOn(f.service.source, 'inspect');
+    const fpSpy = vi.spyOn(f.service.repository, 'establishSourceFingerprint');
+
+    // First check parses HTML and caches verified stored hash; skips establishSourceFingerprint since already populated.
+    expect(await f.service.recovery.check(1)).toBe('unchanged');
+    expect(inspectSpy).toHaveBeenCalledTimes(1);
+    expect(fpSpy).toHaveBeenCalledTimes(0);
+
+    // Second check hits SHA-256 fast-path: zero source.inspect() / HTML parsing calls.
+    expect(await f.service.recovery.check(1)).toBe('unchanged');
+    expect(inspectSpy).toHaveBeenCalledTimes(1);
+
+    // Upstream overwrite invalidates fast-path immediately and restores translation.
+    f.upstream.entries.set(1, structuredClone(f.original));
+    expect(await f.service.recovery.check(1)).toBe('restored');
+    expect(inspectSpy).toHaveBeenCalledTimes(2);
+    await f.drain();
+
+    // After restore finishes, first unchanged check re-primes cache, subsequent check hits fast-path again.
+    inspectSpy.mockClear();
+    expect(await f.service.recovery.check(1)).toBe('unchanged');
+    expect(inspectSpy).toHaveBeenCalledTimes(1);
+    expect(await f.service.recovery.check(1)).toBe('unchanged');
+    expect(inspectSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('batches recovery_checked_at updates into one SQLite transaction per scan batch and flushes on abort', async () => {
+    let now = Date.parse('2026-12-25T00:00:00Z');
+    const f = await serviceFixture(
+      'features:\n  summary:\n    enabled: false\n',
+      undefined,
+      { now: () => now },
+    );
+    fixtures.push(f);
+    await f.prepare();
+    for (let id = 1; id <= 10; id++) {
+      const e = entry(id);
+      f.upstream.entries.set(id, e);
+      f.service.repository.insertEntry(compact(id), sourceFingerprint(e));
+    }
+
+    const singleSpy = vi.spyOn(f.service.repository, 'checkedEntry');
+    const batchSpy = vi.spyOn(f.service.repository, 'checkedEntries');
+    await f.service.recovery.scan();
+    expect(singleSpy).toHaveBeenCalledTimes(0);
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+    expect(batchSpy.mock.calls[0]![0]).toHaveLength(10);
+    for (let id = 1; id <= 10; id++)
+      expect(f.service.repository.entry(id)!.recovery_checked_at).toBe(now);
+
+    // Abort mid-batch still flushes checked entries recorded before the abort.
+    now += 25 * 60 * 60 * 1000;
+    const ac = new AbortController();
+    let seen = 0;
+    const origCheck = f.service.recovery.check.bind(f.service.recovery);
+    vi.spyOn(f.service.recovery, 'check').mockImplementation(
+      async (...args) => {
+        const result = await origCheck(...args);
+        if (++seen === 3) ac.abort();
+        return result;
+      },
+    );
+    await expect(f.service.recovery.scan(ac.signal)).rejects.toThrow();
+    expect(f.service.repository.entry(1)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(3)!.recovery_checked_at).toBe(now);
+    expect(f.service.repository.entry(4)!.recovery_checked_at).toBeLessThan(
+      now,
+    );
   });
 });

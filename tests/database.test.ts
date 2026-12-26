@@ -98,7 +98,7 @@ it('migrates a fresh database, persists data, tunes cache_size, and enforces one
   const applied = db.all<{ hash: string; created_at: number }>(
     'SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at',
   );
-  expect(applied).toHaveLength(5);
+  expect(applied).toHaveLength(6);
   const journal = JSON.parse(
     readFileSync(
       new URL('../drizzle/meta/_journal.json', import.meta.url),
@@ -126,7 +126,7 @@ it('migrates a fresh database, persists data, tunes cache_size, and enforces one
     reopened.get<{ n: number }>(
       'SELECT count(*) AS n FROM __drizzle_migrations',
     )!.n,
-  ).toBe(5);
+  ).toBe(6);
   expect(new Repository(reopened).entry(1)?.source_title).toBe('Article');
   reopened.close();
 });
@@ -157,7 +157,7 @@ it('applies incremental migrations atomically and rolls back failed SQL migratio
   applyMigrations(db.sqlite, folder);
   expect(
     db.get<{ n: number }>('SELECT count(*) AS n FROM __drizzle_migrations')!.n,
-  ).toBe(6);
+  ).toBe(7);
 
   // Failing migration rolls back partial DDL/DML and leaves __drizzle_migrations unchanged.
   writeFileSync(
@@ -180,7 +180,31 @@ it('applies incremental migrations atomically and rolls back failed SQL migratio
   );
   expect(
     db.get<{ n: number }>('SELECT count(*) AS n FROM __drizzle_migrations')!.n,
-  ).toBe(6);
+  ).toBe(7);
+});
+
+it('uses dedicated partial indexes for recovery tier anchors and task entry lookups', () => {
+  const { db } = setup();
+  const plan = (sql: string) =>
+    db
+      .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+      .map((row) => row.detail)
+      .join(' | ');
+  expect(
+    plan(
+      "SELECT entry_id FROM entries WHERE (recovery_outcome IS NULL OR recovery_outcome<>'missing') AND render_generation>0 AND created_at>=1 AND recovery_checked_at<=2 ORDER BY recovery_checked_at,entry_id LIMIT 1",
+    ),
+  ).toContain('entries_recovery_rendered_due');
+  expect(
+    plan(
+      "SELECT entry_id FROM entries WHERE (recovery_outcome IS NULL OR recovery_outcome<>'missing') AND render_generation=0 AND recovery_checked_at<=2 ORDER BY recovery_checked_at,entry_id LIMIT 1",
+    ),
+  ).toContain('entries_recovery_cold_due');
+  expect(
+    plan(
+      "SELECT state, last_error FROM tasks WHERE entry_id=1 AND dedup_key='render:1:1' AND type='render' ORDER BY id DESC LIMIT 1",
+    ),
+  ).toContain('tasks_entry_type_id');
 });
 
 it('rolls back writes and emits observations only after commit', () => {

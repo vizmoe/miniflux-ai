@@ -9,5 +9,7 @@
   "drizzle/meta/0002_snapshot.json": "b7bfb513f5c4e5e249e72ce5329be512203e7d8b805bb7fde879f78da5226169",
   "drizzle/meta/0003_snapshot.json": "e614551cae5e4fce04435c97f2ef39287091b01ac834b0f1b89a862ed353efcb",
   "drizzle/meta/0004_snapshot.json": "904185c067334f5f560052055d5e5958879c605c0bf34998bc93da45606b4fe5",
-  "drizzle/meta/_journal.json": "e98e093f4d3f869f09e9a28229dc0c756049028a93051f73245b10c0f674cb53"
+  "drizzle/meta/_journal.json": "8a94d462fc82bd5b2bad530950b7209f1c62417c185fd7d471aa34ffff36d918",
+  "drizzle/0005_recovery_and_task_indexes.sql": "5a90c59231d8bb41de6aaace3aa0802e1eedfdcf7a1014aa35dab34dac7b898c",
+  "drizzle/meta/0005_snapshot.json": "2e9d1161a086e0137fce35679991fb5a3faed9f2621a7bec38b227cefba8eb2a"
 }

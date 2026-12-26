@@ -65,7 +65,21 @@ export const entries = sqliteTable(
     ),
     index('entries_published_at').on(t.published_at),
     index('entries_feed_id').on(t.feed_id),
-    index('entries_recovery_due').on(t.recovery_checked_at, t.entry_id),
+    index('entries_recovery_rendered_due')
+      .on(t.recovery_checked_at, t.entry_id, t.created_at)
+      .where(
+        sql`(${t.recovery_outcome} IS NULL OR ${t.recovery_outcome} <> 'missing') AND ${t.render_generation} > 0`,
+      ),
+    index('entries_recovery_rendered_created')
+      .on(t.created_at, t.entry_id)
+      .where(
+        sql`(${t.recovery_outcome} IS NULL OR ${t.recovery_outcome} <> 'missing') AND ${t.render_generation} > 0`,
+      ),
+    index('entries_recovery_cold_due')
+      .on(t.recovery_checked_at, t.entry_id)
+      .where(
+        sql`(${t.recovery_outcome} IS NULL OR ${t.recovery_outcome} <> 'missing') AND ${t.render_generation} = 0`,
+      ),
     index('entries_render_pending')
       .on(t.entry_id)
       .where(sql`${t.render_generation} > ${t.rendered_generation}`),
@@ -105,6 +119,7 @@ export const tasks = sqliteTable(
     index('tasks_leased_expiry')
       .on(t.lease_expires_at)
       .where(sql`${t.state} = 'leased'`),
+    index('tasks_entry_type_id').on(t.entry_id, t.type, t.id),
     check(
       'task_type',
       sql`${t.type} IN ('generate_artifacts','render','digest','ingest_backfill')`,
