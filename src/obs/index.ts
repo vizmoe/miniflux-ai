@@ -47,7 +47,15 @@ const fieldsSchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
     operation: z
-      .enum(['startup', 'recovery', 'poll', 'summaries', 'digest', 'shutdown'])
+      .enum([
+        'startup',
+        'recovery',
+        'poll',
+        'summaries',
+        'digest',
+        'maintenance',
+        'shutdown',
+      ])
       .optional(),
     reason: z
       .enum([

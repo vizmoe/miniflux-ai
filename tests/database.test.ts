@@ -19,6 +19,7 @@ import {
 import { parseConfig } from '../src/config/index.js';
 import { emptyBackfillProgress } from '../src/shared/contracts/index.js';
 import { LeaseLost, WorkError } from '../src/shared/errors.js';
+import { AdminSessionStore } from '../src/db/sessions.js';
 import { Queue } from '../src/queue/index.js';
 import type { CompactEntry } from '../src/shared/contracts/index.js';
 
@@ -353,5 +354,108 @@ describe('durable queue contracts', () => {
     } finally {
       await queue.stop(500);
     }
+  });
+
+  it('prunes aged unreferenced terminal tasks and expired sessions while preserving FK, active, recent, and terminal-render invariants', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const { db, repository, advance } = setup();
+    const sessions = new AdminSessionStore(db);
+
+    // 1. Aged done render task (eligible for pruning)
+    const oldDoneRender = repository.requestRender(1, retrySnapshot(config));
+    const claimedDone = repository.claim(2, 1000)!;
+    repository.completeRender(claimedDone, 1, 'Article');
+
+    // 2. Aged generation task referenced by entry_feature_states.last_generation_task_id (MUST preserve for FK)
+    const payload = generationSnapshot(config, ['translation'], 100);
+    const { task: linkedGen } = repository.admit(
+      1,
+      [{ kind: 'translation', state: 'pending', skip_reason: null }],
+      payload,
+    );
+    const claimedGen = repository.claim(2, 1000)!;
+    repository.settle(
+      claimedGen,
+      new WorkError('invalid_fixture', 'validation', false),
+    );
+
+    // 3. Aged superseded dead render task (gen 2, eligible) + latest dead render task for unrendered gen 3 (MUST preserve)
+    const oldDeadRender = repository.requestRender(1, retrySnapshot(config));
+    const claimedOldDead = repository.claim(2, 1000)!;
+    repository.settle(
+      claimedOldDead,
+      new WorkError('render_integrity_failed', 'integrity', false, 0, {
+        integrity_stage: 'pre_put_sanitizer',
+      }),
+    );
+    const latestDeadRender = repository.requestRender(1, retrySnapshot(config));
+    const claimedLatestDead = repository.claim(2, 1000)!;
+    repository.settle(
+      claimedLatestDead,
+      new WorkError('render_integrity_failed', 'integrity', false, 0, {
+        integrity_stage: 'pre_put_sanitizer',
+      }),
+    );
+
+    // Expired & active admin sessions
+    sessions.replace(
+      'none',
+      'expired-session',
+      repository.now(),
+      repository.now() + 1000,
+    );
+    sessions.replace(
+      'none',
+      'active-session',
+      repository.now(),
+      repository.now() + 60 * DAY,
+    );
+
+    // Advance 35 days so above tasks are >30d old
+    advance(35 * DAY);
+
+    // 4. Recent done render task (<30d, MUST preserve)
+    const recentRender = repository.createTask('render', 'render:1:recent', 1, {
+      schema_version: 1,
+      render_generation: 3,
+      retry_policy: retrySnapshot(config),
+    });
+    const claimedRecent = repository.claim(2, 1000)!;
+    repository.settle(claimedRecent, 'done');
+
+    // 5. Pending task (active, MUST preserve even if created earlier)
+    const pendingTask = repository.createTask(
+      'render',
+      'render:1:pending',
+      1,
+      {
+        schema_version: 1,
+        render_generation: 3,
+        retry_policy: retrySnapshot(config),
+      },
+      null,
+      0,
+      repository.now() + 60_000,
+    );
+
+    // Batch limit respected (delete 1 first, then remaining 1)
+    const pass1 = repository.runMaintenance(30 * DAY, 1);
+    expect(pass1).toEqual({ prunedTasks: 1, prunedSessions: 1 });
+    const pass2 = repository.runMaintenance(30 * DAY, 100);
+    expect(pass2).toEqual({ prunedTasks: 1, prunedSessions: 0 });
+
+    // Eligible aged tasks pruned
+    expect(repository.task(oldDoneRender.id)).toBeUndefined();
+    expect(repository.task(oldDeadRender.id)).toBeUndefined();
+
+    // Protected tasks preserved
+    expect(repository.task(linkedGen!.id)).toBeDefined();
+    expect(repository.task(latestDeadRender.id)).toBeDefined();
+    expect(repository.task(recentRender.id)).toBeDefined();
+    expect(repository.task(pendingTask.id)).toBeDefined();
+
+    // Sessions: expired gone, active kept
+    expect(sessions.findExpiry('expired-session')).toBeUndefined();
+    expect(sessions.findExpiry('active-session')).toBeDefined();
   });
 });

@@ -18,6 +18,7 @@ import { ApiError, WorkError } from '../shared/errors.js';
 import { ArtifactStore } from './artifacts.js';
 import type { Database } from './database.js';
 import { EntryStore, type RecoverySchedule } from './entries.js';
+import { runMaintenance, type MaintenanceResult } from './maintenance.js';
 import { MetricsQueries } from './metrics-queries.js';
 import { noopObserver, type RepositoryObserver } from './observer.js';
 import type { Entry, FeatureState } from './schema.js';
@@ -234,6 +235,9 @@ export class Repository {
   }
   renderPendingCount(): number {
     return this.metrics.renderPendingEntries();
+  }
+  runMaintenance(retentionMs?: number, batchLimit?: number): MaintenanceResult {
+    return runMaintenance(this.db, this.now(), retentionMs, batchLimit);
   }
 
   admit(
