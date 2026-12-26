@@ -158,9 +158,9 @@ Server code lives in `src/`, browser source in `admin/`, migrations in `drizzle/
 
 ## CI and image publishing
 
-[CI](.github/workflows/ci.yml) verifies Linux and macOS builds, runs the browser flow on Linux, retains verification artifacts, and builds and smoke-tests the Linux container. It runs for pull requests and pushes to `main`, and can also be invoked manually or by the publication workflow.
+[CI](.github/workflows/ci.yml) verifies Linux and macOS builds, runs the browser flow on Linux, retains verification artifacts, and builds and smoke-tests the Linux container. It runs via manual workflow dispatch or when invoked by the publication workflow.
 
-[Publish image](.github/workflows/release.yml) runs verification before publishing a multi-platform image for `linux/amd64` and `linux/arm64`. It runs on version tags such as `v0.1.0`, or through a manual workflow dispatch with an image tag. Stable releases publish version, `major.minor`, commit and `latest` tags; prereleases do not move `latest`. Published images include build provenance and an SBOM. Actions are pinned to immutable revisions.
+[Publish image](.github/workflows/release.yml) runs verification before publishing a multi-platform image for `linux/amd64` and `linux/arm64` strictly under the `latest` tag. It runs automatically on pushes to `main` (ignoring documentation-only edits in `README.md`, `ARCHITECTURE.md`, and `docs/**`) after a 90-second debounce window with concurrency cancellation so consecutive PR merges coalesce into one build, and can also be triggered immediately through a manual workflow dispatch. Published images include build provenance and an SBOM. Actions are pinned to immutable revisions.
 
 By default, images go to `ghcr.io/<owner>/<repository>` using the workflow's `GITHUB_TOKEN` with package-write permission. To use another registry, configure these GitHub repository settings:
 
@@ -171,7 +171,7 @@ By default, images go to `ghcr.io/<owner>/<repository>` using the workflow's `GI
 | `REGISTRY_USERNAME` | Secret   | Account allowed to push this image                  |
 | `REGISTRY_PASSWORD` | Secret   | Registry password or push token                     |
 
-No runtime Miniflux or AI keys are needed by CI. Configure registry access and package visibility in the destination repository before publishing. Creating and pushing a release tag will publish an image; local development and `docker:build` only create local images. Deployment remains an explicit operator action using Compose or your deployment system; no production host or deployment credentials are assumed by these workflows.
+No runtime Miniflux or AI keys are needed by CI. Configure registry access and package visibility in the destination repository before publishing. Merging non-documentation changes to `main` or triggering a manual dispatch publishes an updated `latest` image; local development and `docker:build` only create local images. Deployment remains an explicit operator action using Compose or your deployment system; no production host or deployment credentials are assumed by these workflows.
 
 ## License
 
