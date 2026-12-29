@@ -81,7 +81,8 @@ export async function createService(
     },
     options.now,
   );
-  const source = new MinifluxSourceReader(repository, client);
+  const proxyBaseUrls = [config.miniflux.web_url, config.miniflux.base_url];
+  const source = new MinifluxSourceReader(repository, client, proxyBaseUrls);
   const ai = new AiClient(
     config.ai.max_concurrent_requests,
     () => {
@@ -186,6 +187,7 @@ export async function createService(
     lock,
     () => binding.lastStatus.version,
     () => metrics.rendered(),
+    proxyBaseUrls,
   );
 
   const actionDeps = { config, repository, source, admission, lock };

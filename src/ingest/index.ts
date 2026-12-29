@@ -114,11 +114,16 @@ export class Ingest {
     const feeds = new Map<number, unknown>();
     for (const id of ids as number[])
       feeds.set(id, await this.client.feed(id, signal));
+    const proxyBaseUrls = [
+      this.config.miniflux.web_url,
+      this.config.miniflux.base_url,
+    ];
     const normalized = candidates.map((raw) =>
       normalizeEntry(
         raw,
         this.detector,
         feeds.get(Number(recordOf(raw).feed_id)),
+        proxyBaseUrls,
       ),
     );
     await resolveLanguageBatch(normalized, {
@@ -205,7 +210,12 @@ export class Ingest {
       )
         continue;
       try {
-        normalized.push(normalizeEntry(raw, this.detector));
+        normalized.push(
+          normalizeEntry(raw, this.detector, undefined, [
+            this.config.miniflux.web_url,
+            this.config.miniflux.base_url,
+          ]),
+        );
       } catch (error) {
         if (!(error instanceof MetadataError)) throw error;
         rejected.push({ id, reason: error.reason });
@@ -242,6 +252,10 @@ export class Ingest {
         admission: this.admission,
         gate: this.gate,
         reject: (reason, id) => this.reject('backfill', reason, id),
+        proxyBaseUrls: [
+          this.config.miniflux.web_url,
+          this.config.miniflux.base_url,
+        ],
       },
     );
   }

@@ -9,6 +9,7 @@ import {
   projectSource,
 } from '../html/ownership.js';
 import { parseSource } from '../html/dom.js';
+import { unwrapMediaProxyTree } from '../html/mediaProxy.js';
 import { renderPayloadSchema } from '../shared/contracts/index.js';
 import type { LastError } from '../shared/contracts/index.js';
 import type { Repository, Task } from '../db/repository.js';
@@ -26,6 +27,9 @@ export class Renderer {
     private readonly lock: EntryLock,
     private readonly version: () => string | null,
     private readonly rendered: () => void = () => {},
+    private readonly proxyBaseUrls: ReadonlyArray<
+      string | null | undefined
+    > = [],
   ) {}
   private fail(stage: LastError['integrity_stage']): never {
     throw new WorkError('render_integrity_failed', 'integrity', false, 0, {
@@ -109,6 +113,7 @@ export class Renderer {
         this.repository.assertOwner(task);
         signal.throwIfAborted();
         const storedRoot = parseSource(returned.content);
+        unwrapMediaProxyTree(storedRoot, this.proxyBaseUrls);
         this.verify('put_response_markers', () => {
           const markers = projectSource(storedRoot, ownership).toSorted(
             (a, b) => a.localeCompare(b, 'en'),

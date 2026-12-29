@@ -48,6 +48,7 @@ export interface BackfillDeps {
   admission: AdmissionPlanner;
   gate: () => boolean;
   reject: (reason: RejectionReason, id: number) => void;
+  proxyBaseUrls?: ReadonlyArray<string | null | undefined>;
 }
 
 function backfillSelected(
@@ -72,6 +73,7 @@ function collectBackfillCandidates(
   next: BackfillProgress,
   repository: Repository,
   detector: LanguageAnalyzer,
+  proxyBaseUrls: ReadonlyArray<string | null | undefined> = [],
 ) {
   const outputs = repository.outputFeedIds();
   const candidates: PreparedEntry[] = [];
@@ -83,7 +85,7 @@ function collectBackfillCandidates(
     if (outputs.has(Number(object.feed_id))) continue;
     let prepared: PreparedEntry;
     try {
-      prepared = normalizeEntry(raw, detector);
+      prepared = normalizeEntry(raw, detector, undefined, proxyBaseUrls);
     } catch (error) {
       if (!(error instanceof MetadataError)) throw error;
       next.rejected_entries++;
@@ -147,7 +149,15 @@ export async function runBackfill(
   signal: AbortSignal,
   deps: BackfillDeps,
 ): Promise<void> {
-  const { repository, client, detector, admission, gate, reject } = deps;
+  const {
+    repository,
+    client,
+    detector,
+    admission,
+    gate,
+    reject,
+    proxyBaseUrls = [],
+  } = deps;
   const snapshot = backfillPayloadSchema.parse(task.payload);
   let progress = backfillProgressSchema.parse(task.progress);
   while (progress.examined_entries < snapshot.limit) {
@@ -181,6 +191,7 @@ export async function runBackfill(
       next,
       repository,
       detector,
+      proxyBaseUrls,
     );
     await resolveLanguageBatch(candidates, {
       repository,

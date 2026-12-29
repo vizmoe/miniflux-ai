@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computeSourceIntegritySignature } from '../src/html/ownership.js';
 import {
@@ -917,5 +918,93 @@ describe('periodic Entry recovery', () => {
     expect(f.service.repository.entry(4)!.recovery_checked_at).toBeLessThan(
       now,
     );
+  });
+
+  it('unwraps Miniflux media-proxy URLs on ingest, render write-back, and key-rotated recovery', async () => {
+    const publicBase = 'https://miniflux.public.test';
+    let proxyKey = 'ephemeral-key-1';
+    const proxify = (rawUrl: string) => {
+      const mac = createHmac('sha256', proxyKey)
+        .update(rawUrl)
+        .digest('base64url');
+      const encoded = Buffer.from(rawUrl, 'utf8').toString('base64url');
+      return `${publicBase}/proxy/${mac}/${encoded}`;
+    };
+    const rewriteGetContent = (html: string) => {
+      const root = parseSource(html);
+      for (const img of Array.from(root.querySelectorAll('img'))) {
+        const src = img.getAttribute('src');
+        if (src?.startsWith('http://')) img.setAttribute('src', proxify(src));
+        const srcset = img.getAttribute('srcset');
+        if (srcset?.includes('http://'))
+          img.setAttribute(
+            'srcset',
+            srcset.replaceAll(/http:\/\/[^\s,]+/g, (m) => proxify(m)),
+          );
+      }
+      for (const video of Array.from(root.querySelectorAll('video'))) {
+        const poster = video.getAttribute('poster');
+        if (poster?.startsWith('http://'))
+          video.setAttribute('poster', proxify(poster));
+      }
+      return root.innerHTML;
+    };
+
+    const f = await serviceFixture(
+      `  web_url: ${publicBase}\nfeatures:\n  summary:\n    enabled: false\n`,
+    );
+    fixtures.push(f);
+    await f.prepare();
+
+    const originalHtml =
+      '<img src="http://rsshub.test/telegram/media/ch/1?code=abc" srcset="http://rsshub.test/img-1x.jpg 1x, http://rsshub.test/img-2x.jpg 2x" alt=""><video poster="http://rsshub.test/telegram/media/ch/2?code=def&amp;thumb=" controls><source src="http://rsshub.test/telegram/media/ch/2?code=def" type="video/mp4"></video><p>A useful introduction to software design and reliable service operation.</p>';
+    f.upstream.entries.set(1, entry(1, originalHtml));
+
+    // Simulate Miniflux API GET rewriting http:// media URLs to /proxy/<hmac>/<b64>
+    // while PUT stores the submitted content verbatim and returns it unproxied.
+    f.upstream.intercept = (url, method) => {
+      if (method === 'GET' && url.pathname === '/v1/entries') {
+        const after = Number(url.searchParams.get('after_entry_id') ?? 0);
+        const list = [...f.upstream.entries.values()]
+          .filter((e) => e.id > after)
+          .map((e) => ({ ...e, content: rewriteGetContent(e.content) }));
+        return response({ entries: list, total: list.length });
+      }
+      if (method === 'GET' && url.pathname === '/v1/entries/1') {
+        const stored = f.upstream.entries.get(1);
+        if (!stored) return response({}, 404);
+        return response({
+          ...stored,
+          content: rewriteGetContent(stored.content),
+        });
+      }
+      return undefined;
+    };
+
+    await f.service.ingest.poll();
+    await f.drain();
+
+    expect(f.upstream.puts).toBe(1);
+    const persisted = f.upstream.entries.get(1)!.content;
+    const persistedRoot = parseSource(persisted);
+    expect(persisted).not.toContain('/proxy/');
+    expect(persistedRoot.querySelector('img')?.getAttribute('src')).toBe(
+      'http://rsshub.test/telegram/media/ch/1?code=abc',
+    );
+    expect(persistedRoot.querySelector('img')?.getAttribute('srcset')).toBe(
+      'http://rsshub.test/img-1x.jpg 1x, http://rsshub.test/img-2x.jpg 2x',
+    );
+    expect(persistedRoot.querySelector('video')?.getAttribute('poster')).toBe(
+      'http://rsshub.test/telegram/media/ch/2?code=def&thumb=',
+    );
+    expect(persisted).toContain('完整的译文内容。');
+
+    // Rotate Miniflux's ephemeral proxy key and verify recovery stays unchanged
+    // without triggering regeneration or write-back churn.
+    proxyKey = 'ephemeral-key-after-restart';
+    expect(await f.service.recovery.check(1)).toBe('unchanged');
+    expect(f.upstream.puts).toBe(1);
+    expect(f.upstream.aiInputs).toHaveLength(1);
+    expect(await f.service.recovery.check(1)).toBe('unchanged');
   });
 });

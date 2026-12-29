@@ -2,6 +2,7 @@ import { WorkError } from '../shared/errors.js';
 import { createHash } from 'node:crypto';
 import { expandTemplate } from '../shared/primitives.js';
 import { parseSource } from '../html/dom.js';
+import { unwrapMediaProxyTree } from '../html/mediaProxy.js';
 import {
   computeSourceIntegritySignature,
   projectSource,
@@ -38,6 +39,9 @@ export class MinifluxSourceReader implements SourceReader {
   constructor(
     private readonly repository: Repository,
     private readonly client: MinifluxClient,
+    private readonly proxyBaseUrls: ReadonlyArray<
+      string | null | undefined
+    > = [],
   ) {}
   async load(entryId: number, signal?: AbortSignal): Promise<SourceProjection> {
     return (await this.inspect(entryId, undefined, signal)).source;
@@ -68,6 +72,10 @@ export class MinifluxSourceReader implements SourceReader {
     const title =
       current.title === renderedTitle ? entry.source_title : current.title;
     const root = parseSource(current.content);
+    const unwrapped = unwrapMediaProxyTree(root, this.proxyBaseUrls);
+    const normalizedStored: StoredEntry = unwrapped
+      ? { ...current, content: root.innerHTML }
+      : current;
     const markers = projectSource(root, ownership);
     const source = { title, content: root.innerHTML };
     const fingerprint = markers.length
@@ -75,7 +83,8 @@ export class MinifluxSourceReader implements SourceReader {
       : sourceFingerprintFromRoot(title, root);
     return {
       source,
-      stored: current,
+      stored: normalizedStored,
+      rawStored: current,
       markers,
       fingerprint,
     };

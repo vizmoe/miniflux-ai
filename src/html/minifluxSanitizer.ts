@@ -73,7 +73,7 @@ function skipSrcsetSeparators(value: string, position: number): number {
     position++;
   return position;
 }
-function srcsetCandidates(value: string): Array<[string, string]> {
+export function srcsetCandidates(value: string): Array<[string, string]> {
   const candidates: Array<[string, string]> = [];
   const space = /[\t\n\f\r ]/;
   let position = 0;

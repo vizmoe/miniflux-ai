@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { extractSemanticBlocks } from '../html/blocks.js';
 import { parseSource } from '../html/dom.js';
+import { unwrapMediaProxyTree } from '../html/mediaProxy.js';
 import type { LanguageAnalyzer, LanguageEvidence } from '../lang/review.js';
 import type { CompactEntry } from '../shared/contracts/index.js';
 import { WorkError } from '../shared/errors.js';
@@ -60,6 +61,7 @@ export function normalizeEntry(
   raw: unknown,
   detector: LanguageAnalyzer,
   resolvedFeed?: unknown,
+  proxyBaseUrls: ReadonlyArray<string | null | undefined> = [],
 ): PreparedEntry {
   const object = recordOf(raw),
     id = safeId.parse(object.id);
@@ -77,8 +79,9 @@ export function normalizeEntry(
     throw new MetadataError('feed_metadata_invalid');
   const category = categoryFields.safeParse(recordOf(rawFeed).category);
   if (!category.success) throw new MetadataError('category_metadata_invalid');
-  const root = parseSource(entry.data.content),
-    plan = extractSemanticBlocks(root),
+  const root = parseSource(entry.data.content);
+  unwrapMediaProxyTree(root, proxyBaseUrls);
+  const plan = extractSemanticBlocks(root),
     blocks = plan.blocks;
   const language = detector.prepare(entry.data.title, blocks);
   return {
