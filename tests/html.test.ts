@@ -23,6 +23,11 @@ import {
   sanitize,
   canonicalSanitizerTree,
 } from '../src/html/minifluxSanitizer.js';
+import {
+  normalizeProxyBaseUrls,
+  unwrapMediaProxyTree,
+  unwrapMediaProxyUrl,
+} from '../src/html/mediaProxy.js';
 import type { Artifact } from '../src/db/repository.js';
 import {
   translationSpecification,
@@ -533,5 +538,91 @@ describe('editorial units and Feature validation', () => {
         sanitize(badSchemes, 'https://source.test/article'),
       ).querySelectorAll('iframe'),
     ).toHaveLength(0);
+  });
+
+  it('unwraps Miniflux media-proxy URLs only on configured bases and media attributes', () => {
+    const encode = (raw: string) =>
+      Buffer.from(raw, 'utf8').toString('base64url');
+    const proxy = (base: string, raw: string, mac = 'sig_1234567890=') =>
+      `${base}/proxy/${mac}/${encode(raw)}`;
+    const base = 'https://miniflux.viz.moe';
+    const subBase = 'https://reader.example/miniflux/';
+    const imgUrl = 'http://rsshub.viz.moe/telegram/media/ch/1?code=abc&thumb=';
+    const cdnCommaUrl = 'http://cdn.example/f_auto,q_80/pic.jpg';
+    const doubleWrapped = proxy(
+      base,
+      proxy(base, imgUrl, 'old_mac'),
+      'new_mac',
+    );
+    const foreignProxy = proxy('https://other.example', imgUrl);
+    const unsafeJs = proxy(base, 'javascript:alert(1)');
+    const unsafeData = proxy(base, 'data:image/svg+xml,<svg/>');
+    const badB64 = `${base}/proxy/sig/!!!not-base64!!!`;
+    const withQuery = `${proxy(base, imgUrl)}?extra=1`;
+
+    const html = [
+      `<img src="${doubleWrapped}" srcset="${proxy(base, cdnCommaUrl)} 1x, ${proxy(subBase.slice(0, -1), imgUrl)} 2x">`,
+      `<picture><source src="${proxy(base, imgUrl)}" srcset="${proxy(base, cdnCommaUrl)} 480w"></picture>`,
+      `<video poster="${proxy(base, imgUrl)}" src="${proxy(base, 'http://cdn.example/v.mp4')}"><source src="${proxy(base, 'http://cdn.example/v2.mp4')}"></video>`,
+      `<audio src="${proxy(base, 'http://cdn.example/a.mp3')}"><source src="${proxy(base, 'http://cdn.example/a2.mp3')}"></audio>`,
+      `<a href="${proxy(base, imgUrl)}">keep link untouched</a>`,
+      `<img class="foreign" src="${foreignProxy}">`,
+      `<img class="unsafe-js" src="${unsafeJs}">`,
+      `<img class="unsafe-data" src="${unsafeData}">`,
+      `<img class="bad-b64" src="${badB64}">`,
+      `<img class="with-query" src="${withQuery}">`,
+    ].join('');
+
+    const root = parseSource(html);
+    expect(unwrapMediaProxyTree(root, [base, subBase, null, 'not-a-url'])).toBe(
+      true,
+    );
+    expect(unwrapMediaProxyTree(root, [base, subBase])).toBe(false);
+
+    expect(root.querySelector('img')?.getAttribute('src')).toBe(imgUrl);
+    expect(root.querySelector('img')?.getAttribute('srcset')).toBe(
+      `${cdnCommaUrl} 1x, ${imgUrl} 2x`,
+    );
+    expect(root.querySelector('picture source')?.getAttribute('src')).toBe(
+      imgUrl,
+    );
+    expect(root.querySelector('picture source')?.getAttribute('srcset')).toBe(
+      `${cdnCommaUrl} 480w`,
+    );
+    expect(root.querySelector('video')?.getAttribute('poster')).toBe(imgUrl);
+    expect(root.querySelector('video')?.getAttribute('src')).toBe(
+      'http://cdn.example/v.mp4',
+    );
+    expect(root.querySelector('video source')?.getAttribute('src')).toBe(
+      'http://cdn.example/v2.mp4',
+    );
+    expect(root.querySelector('audio')?.getAttribute('src')).toBe(
+      'http://cdn.example/a.mp3',
+    );
+    expect(root.querySelector('audio source')?.getAttribute('src')).toBe(
+      'http://cdn.example/a2.mp3',
+    );
+
+    // Non-media elements, foreign origins, malformed or unsafe payloads remain untouched.
+    expect(root.querySelector('a')?.getAttribute('href')).toBe(
+      proxy(base, imgUrl),
+    );
+    expect(root.querySelector('img.foreign')?.getAttribute('src')).toBe(
+      foreignProxy,
+    );
+    expect(root.querySelector('img.unsafe-js')?.getAttribute('src')).toBe(
+      unsafeJs,
+    );
+    expect(root.querySelector('img.unsafe-data')?.getAttribute('src')).toBe(
+      unsafeData,
+    );
+    expect(root.querySelector('img.bad-b64')?.getAttribute('src')).toBe(badB64);
+    expect(root.querySelector('img.with-query')?.getAttribute('src')).toBe(
+      withQuery,
+    );
+
+    expect(
+      unwrapMediaProxyUrl(proxy(base, imgUrl), normalizeProxyBaseUrls([])),
+    ).toBe(proxy(base, imgUrl));
   });
 });

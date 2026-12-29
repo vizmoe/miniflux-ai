@@ -321,7 +321,7 @@ export class EntryRecovery {
               this.rememberVerified(
                 entry,
                 entry.source_fingerprint ?? inspected.fingerprint,
-                storedContentHash(inspected.stored),
+                storedContentHash(inspected.rawStored),
               );
             else this.verified.delete(id);
           }
