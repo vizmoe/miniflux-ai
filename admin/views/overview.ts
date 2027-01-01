@@ -1,46 +1,81 @@
 import { esc } from '../html.js';
-import type { Dashboard, Model } from '../types.js';
-import { date, empty, heading, icon, num } from '../ui.js';
+import type { Dashboard, EntryList, Model, Status, Task } from '../types.js';
+import { date, heading, label, num } from '../ui.js';
+import { renderEntriesSection, type EntryFilter } from './entries.js';
 
-export function renderOverview(s: Dashboard, m: Model): string {
-  const t = s.features.translation,
-    done = t.ready ?? 0,
-    waiting = (t.pending ?? 0) + (t.processing ?? 0);
-  const cards = [
-    ['Entries', s.entries, 'Miniflux', 'muted'],
-    ['Translations', done, `${num(t.skipped ?? 0)} skipped`, 'success'],
-    [
-      'In progress',
-      waiting,
-      `${num(s.render_pending)} pending write-back`,
-      'waiting',
-    ],
-    ['Failed tasks', s.tasks.dead ?? 0, 'Tasks', 'danger'],
-  ] as const;
-  const max = Math.max(1, ...s.activity.map((d) => d.translation));
-  const bars = s.activity
-    .map((d, i) => {
-      const h = (d.translation / max) * 116;
-      return `<g><title>${d.date} · Translations: ${num(d.translation)}</title><rect class="bar-track" x="${i * 51 + 28}" y="22" width="20" height="116" rx="5"/><rect class="bar" x="${i * 51 + 28}" y="${138 - h}" width="20" height="${h}" rx="5"/><text x="${i * 51 + 38}" y="160" text-anchor="middle">${d.date.slice(5).replace('-', '/')}</text><text class="bar-value" x="${i * 51 + 38}" y="${130 - h}" text-anchor="middle">${d.translation || ''}</text></g>`;
+export interface OverviewData {
+  stats: Dashboard;
+  model: Model;
+  status: Status;
+  entries: EntryList;
+  failedTasks: Task[];
+  filter: EntryFilter;
+  cursor: number | null;
+}
+
+function healthStrip(status: Status): string {
+  const minifluxTone = status.core.ready ? 'success' : 'waiting';
+  const minifluxText = status.core.ready
+    ? `Miniflux ${status.core.version ?? 'connected'}`
+    : `Miniflux ${status.core.reason ?? 'unavailable'}`;
+  const dbTone = status.core.database ? 'success' : 'danger';
+  const binding =
+    status.miniflux_account_binding.state !== 'verified'
+      ? `<span class="health-pill"><span class="status-dot waiting" aria-hidden="true"></span><span>Binding ${esc(status.miniflux_account_binding.state)}</span></span>`
+      : '';
+  return `<div class="health-strip" aria-label="Service health"><span class="health-pill"><span class="status-dot ${minifluxTone}" aria-hidden="true"></span><span>${esc(minifluxText)}</span></span><span class="health-pill"><span class="status-dot ${dbTone}" aria-hidden="true"></span><span>SQLite ${status.core.database ? 'OK' : 'error'}</span></span>${binding}</div>`;
+}
+
+function failedTasksPanel(tasks: Task[]): string {
+  if (!tasks.length) return '';
+  const rows = tasks
+    .map((task) => {
+      const entryMeta = task.entry_id ? ` · Entry #${task.entry_id}` : '';
+      const errorCode = task.last_error
+        ? `<span class="task-error mono">${esc(task.last_error.code)}${task.last_error.integrity_stage ? ` / ${esc(task.last_error.integrity_stage)}` : ''}</span>`
+        : '';
+      return `<li class="failed-task-row"><div class="failed-task-main"><div class="failed-task-title"><strong>${esc(label(task.type))}</strong><span class="small mono">#${task.id}${entryMeta}</span></div><div class="failed-task-meta">${errorCode}<span class="small">${esc(date(task.updated_at))}</span></div></div><button type="button" data-requeue="${task.id}" ${task.requeueable ? '' : 'disabled'}>Retry</button></li>`;
     })
     .join('');
-  const chart = `<svg class="chart" viewBox="0 0 760 176" role="img" aria-label="Daily translations over 14 days (UTC)"><path class="grid" d="M20 22H740M20 80H740M20 138H740"/>${bars}</svg>`;
-  const metrics = cards
+  return `<section class="panel attention-panel" aria-label="Failed tasks"><div class="panel-heading"><div class="panel-heading-title"><h2>Failed tasks</h2><span class="badge danger">${num(tasks.length)}</span></div></div><ul class="failed-task-list">${rows}</ul></section>`;
+}
+
+export function renderOverview(data: OverviewData): string {
+  const { stats, model, status, entries, failedTasks, filter, cursor } = data;
+  const translation = stats.features.translation;
+  const translated = translation.ready ?? 0;
+  const summarized = stats.features.summary.ready ?? 0;
+  const waiting = (translation.pending ?? 0) + (translation.processing ?? 0);
+  const dead = stats.tasks.dead ?? 0;
+  const setupBanner = !model.configured
+    ? '<div class="setup-banner"><strong>Add a provider to start processing entries.</strong><a class="button primary" href="/" data-route="model">Configure</a></div>'
+    : '';
+  const restartBanner = model.restart_required
+    ? '<div class="restart-banner">Restart required to apply configuration changes.</div>'
+    : '';
+  const metrics = [
+    ['Entries', stats.entries, `${num(stats.feeds.length)} feeds`, 'muted'],
+    [
+      'Translated',
+      translated,
+      `${num(translation.skipped ?? 0)} skipped`,
+      'success',
+    ],
+    ['Summarized', summarized, `${num(stats.rendered)} written`, 'muted'],
+    [
+      'Failed',
+      dead,
+      waiting
+        ? `${num(waiting)} in progress`
+        : `${num(stats.render_pending)} pending write-back`,
+      dead > 0 ? 'danger' : 'muted',
+    ],
+  ] as const;
+  const statStrip = `<section class="stat-strip" aria-label="Summary">${metrics
     .map(
       ([title, value, sub, tone]) =>
-        `<a class="stat-card" href="/" data-route="${tone === 'danger' ? 'tasks' : 'entries'}"><div class="stat-top"><span>${title}</span><span class="status-dot ${tone}" aria-hidden="true"></span></div><div class="stat-number">${num(value)}</div><span class="small">${sub}</span></a>`,
+        `<div class="stat-cell"><div class="stat-top"><span>${title}</span><span class="status-dot ${tone}" aria-hidden="true"></span></div><div class="stat-number">${num(value)}</div><div class="small">${sub}</div></div>`,
     )
-    .join('');
-  const feedRows = s.feeds
-    .map((f) => {
-      const failureBadge = f.translation_failed
-        ? `<span class="badge danger">${f.translation_failed}</span>`
-        : '<span class="subtle">—</span>';
-      return `<tr><td><span class="feed-mark" aria-hidden="true">${esc(f.title.slice(0, 1).toUpperCase())}</span>${esc(f.title)}</td><td>${num(f.entries)}</td><td>${num(f.translation_ready)}</td><td>${num(f.translation_skipped)}</td><td>${failureBadge}</td><td><button class="icon-button" data-feed="${f.feed_id}" aria-label="View entries from ${esc(f.title)}">${icon('arrow')}</button></td></tr>`;
-    })
-    .join('');
-  const feeds = s.feeds.length
-    ? `<div class="table-wrap"><table><thead><tr><th>Feed</th><th>Entries</th><th>Generated</th><th>Skipped</th><th>Failed</th><th></th></tr></thead><tbody>${feedRows}</tbody></table></div>`
-    : empty('No entries yet.');
-  return `${heading('Overview')}${!m.configured ? '<div class="setup-banner"><strong>Add a provider to start processing entries.</strong><a class="button primary" href="/" data-route="model">Configure</a></div>' : ''}<div class="stat-grid">${metrics}</div><div class="overview-grid"><section class="panel"><div class="panel-heading"><h2>Translation activity</h2><span class="tag">14d · UTC</span></div>${chart}<div class="chart-foot"><span>Updated ${esc(date(s.as_of))}</span></div></section><section class="panel"><div class="panel-heading"><h2>Output</h2></div><div class="pipeline-list"><div class="pipeline-item"><span>Translations ready</span><strong>${num(done)}</strong></div><div class="pipeline-item"><span>Summaries ready</span><strong>${num(s.features.summary.ready ?? 0)}</strong></div><div class="pipeline-item"><span>Written to Miniflux</span><strong>${num(s.rendered)}</strong></div><div class="pipeline-item"><span>Pending write-back</span><strong>${num(s.render_pending)}</strong></div></div><div class="pipeline-foot"><a class="text-link" href="/" data-route="tasks">View tasks ${icon('arrow')}</a></div></section></div><section class="panel"><div class="panel-heading"><h2>Feeds</h2><a class="text-link" href="/" data-route="entries">All entries ${icon('arrow')}</a></div>${feeds}</section>`;
+    .join('')}</section>`;
+  return `${heading('Overview', healthStrip(status))}${setupBanner}${restartBanner}${statStrip}${failedTasksPanel(failedTasks)}${renderEntriesSection(entries, filter, cursor)}`;
 }

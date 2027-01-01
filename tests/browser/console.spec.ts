@@ -30,9 +30,7 @@ test('authenticates, saves model and scope settings, and signs out', async ({
   await expect(
     page.getByPlaceholder('Leave blank to keep current key'),
   ).toHaveValue('');
-  await page
-    .getByRole('link', { name: 'Processing rules', exact: true })
-    .click();
+  await page.getByRole('link', { name: 'Rules', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.locator('input[name=fallback_action][value=deny]').check();
   await page

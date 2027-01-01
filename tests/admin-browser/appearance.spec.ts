@@ -75,7 +75,6 @@ test('device color scheme applies immediately and preserves the session and form
   });
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.getByRole('link', { name: 'Entries', exact: true }).click();
   await page.getByRole('button', { name: 'View entry 6', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByText('Source HTML', { exact: true }).click();

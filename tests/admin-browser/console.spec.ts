@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 
-test('browser session, persistent settings, diagnostics, recovery and mobile layout', async ({
+test('browser session, persistent settings, overview operations and mobile layout', async ({
   page,
 }, testInfo) => {
   const errors: string[] = [];
@@ -43,18 +43,14 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(
-    page.getByRole('cell', { name: 'Cloudflare Blog', exact: true }),
-  ).toBeVisible();
-  await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link'),
-  ).toHaveText([
-    'Overview',
-    'Entries',
-    'Tasks',
-    'Models',
-    'Processing rules',
-    'System',
-  ]);
+  ).toHaveText(['Overview', 'Models', 'Rules']);
+  await expect(page.locator('.health-strip')).toContainText('Miniflux 2.3.5');
+  await expect(page.locator('.health-strip')).toContainText('SQLite OK');
+  await expect(
+    page.getByRole('region', { name: 'Failed tasks', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.task-error').first()).toBeVisible();
   await page.screenshot({
     path: 'artifacts/admin-browser/overview-desktop.png',
     fullPage: true,
@@ -66,6 +62,46 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
       cookie: document.cookie,
     })),
   ).toEqual({ local: 0, session: 0, cookie: '' });
+
+  // Search, inspect, and verify safe HTML rendering directly on Overview.
+  await page.getByRole('searchbox').fill('no-matching-fixture-entry');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(
+    page.getByText('No matching entries.', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('searchbox').fill('untrusted');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByRole('button', { name: '<img src=x' })).toBeVisible();
+  expect(await page.evaluate(() => 'injected' in window)).toBe(false);
+  await page.getByRole('button', { name: 'View entry 6' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Retranslate', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Regenerate summary', exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: 'artifacts/admin-browser/entry-details.png',
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Close details' }).click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+
+  // Retry failed task directly from Overview.
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toBe(
+      'Retry this task? This may call a model or write to Miniflux.',
+    );
+    await dialog.accept();
+  });
+  await page
+    .getByRole('button', { name: 'Retry', exact: true })
+    .first()
+    .click();
+  await expect(page.locator('#notice')).toContainText('Task queued.');
+
+  // Configure models, providers, and collapsible Failover settings.
   await page.getByRole('link', { name: 'Models', exact: true }).click();
   await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(page.getByLabel('Timeout (s)')).toHaveCount(0);
@@ -87,6 +123,7 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
   await backup.getByLabel('API Base URL').fill('https://backup.test/v1');
   await backup.getByLabel('Model').fill('backup-model');
   await backup.getByLabel('API Key').fill('browser-backup-secret');
+  await page.locator('.failover-disclosure > summary').click();
   await page.getByLabel('Failure threshold').fill('1');
   await page.getByLabel('Cooldown').fill('2m');
   await page.getByRole('button', { name: 'Save' }).click();
@@ -98,9 +135,14 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
   await expect(page.locator('[data-key-preview]').nth(1)).toHaveText(
     'brow••••cret',
   );
+  await expect(page.locator('.failover-disclosure > summary')).toContainText(
+    '1 failure · 2m cooldown',
+  );
+  await page.locator('.failover-disclosure > summary').click();
   await expect(page.getByLabel('Failure threshold')).toHaveValue('1');
   await expect(page.getByLabel('Cooldown')).toHaveValue('2m');
   expect(await page.content()).not.toContain('browser-backup-secret');
+
   // A second browser editor commits first; this page must not overwrite it.
   const before = await (await page.request.get('/admin/model')).json();
   expect(before.providers[0].request_timeout_ms).toBe(180000);
@@ -132,80 +174,15 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
     'Configuration changed. Refresh before saving.',
   );
   await page.reload();
-  await expect(page.getByLabel('Cooldown')).toHaveValue('3m');
+  await expect(page.locator('.failover-disclosure > summary')).toContainText(
+    '1 failure · 3m cooldown',
+  );
   await page.screenshot({
     path: 'artifacts/admin-browser/model-desktop.png',
     fullPage: true,
   });
-  await page.getByRole('link', { name: 'Entries', exact: true }).click();
-  await expect(page).toHaveURL('http://127.0.0.1:4199/');
-  await expect(
-    page.getByRole('heading', { name: 'Entries', exact: true }),
-  ).toBeVisible();
-  await page.screenshot({
-    path: 'artifacts/admin-browser/entries-desktop.png',
-    fullPage: true,
-  });
-  await page.getByRole('searchbox').fill('no-matching-fixture-entry');
-  await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await expect(
-    page.getByText('No matching entries.', { exact: true }),
-  ).toBeVisible();
-  await page.getByRole('searchbox').fill('untrusted');
-  await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await expect(page.getByRole('button', { name: '<img src=x' })).toBeVisible();
-  expect(await page.evaluate(() => 'injected' in window)).toBe(false);
-  await page.getByRole('button', { name: 'View entry 6' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Retranslate', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Regenerate summary', exact: true }),
-  ).toBeVisible();
-  await page.screenshot({
-    path: 'artifacts/admin-browser/entry-details.png',
-    fullPage: true,
-  });
-  await page.getByRole('button', { name: 'Close details' }).click();
-  await page.getByRole('link', { name: 'Tasks', exact: true }).click();
-  await expect(page).toHaveURL('http://127.0.0.1:4199/');
-  await page
-    .getByRole('combobox', { name: 'Status', exact: true })
-    .selectOption('dead');
-  await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await expect(page.locator('.task-error').first()).toBeVisible();
-  await page.screenshot({
-    path: 'artifacts/admin-browser/tasks-desktop.png',
-    fullPage: true,
-  });
-  page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toBe(
-      'Retry this task? This may call a model or write to Miniflux.',
-    );
-    await dialog.accept();
-  });
-  await page
-    .getByRole('button', { name: 'Retry', exact: true })
-    .first()
-    .click();
-  await expect(page.locator('#notice')).toContainText('Task queued.');
-  await page.getByRole('link', { name: 'System', exact: true }).click();
-  await expect(page).toHaveURL('http://127.0.0.1:4199/');
-  await expect(
-    page.getByRole('heading', { name: 'System', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Diagnostics', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Configuration', exact: false }),
-  ).toBeVisible();
-  await expect(page).toHaveTitle('System · miniflux-ai');
-  await page.screenshot({
-    path: 'artifacts/admin-browser/system-desktop.png',
-    fullPage: true,
-  });
+
+  // Mobile layout check (390px) across Overview and Models.
   await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
@@ -252,7 +229,7 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
           'in-process Miniflux / AI fixtures; real HTTP + browser + SQLite',
         browser: 'Chromium',
         assertions:
-          'English login and console, redaction, YAML multi-provider persistence, concurrent-save conflict, provider removal, stats, XSS text, entry actions, task requeue confirmation, system diagnostics, logout, 390px layout',
+          '3-page minimalist console (Overview, Models, Rules), inline health pills, redaction, YAML multi-provider persistence, collapsible failover, concurrent-save conflict, XSS text, entry actions, inline failed-task retry confirmation, logout, 390px layout',
       },
       null,
       2,
