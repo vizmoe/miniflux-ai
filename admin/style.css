@@ -891,6 +891,12 @@ tbody tr:hover {
   gap: 12px;
 }
 
+.provider-row-triple {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .provider-field {
   min-width: 0;
 }
@@ -1922,6 +1928,7 @@ summary {
 
   .provider-row-id,
   .provider-row-pair,
+  .provider-row-triple,
   .scope-mode > div,
   .scope-grid {
     grid-template-columns: 1fr;

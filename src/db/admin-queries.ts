@@ -1,6 +1,7 @@
 import { FEATURE_STATES, TASK_STATES } from '../shared/constants.js';
 import type { Database } from './database.js';
 import type { Entry } from './schema.js';
+import { ACTIONABLE_DEAD_SQL } from './task-operations.js';
 
 export interface EntryListItem extends Pick<
   Entry,
@@ -90,6 +91,9 @@ export function queryDashboard(db: Database, now = Date.now()) {
     ),
     features,
     tasks,
+    actionable_failed: count(
+      `SELECT count(*) AS n FROM tasks t WHERE ${ACTIONABLE_DEAD_SQL}`,
+    ),
     activity,
     feeds,
   };

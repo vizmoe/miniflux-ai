@@ -78,6 +78,37 @@ describe('configuration compatibility', () => {
     );
     expect(tokenless.ai.providers).toEqual([]);
     expect(tokenless.server.admin_token).toBeNull();
+    expect(tokenless.ai.failover).toEqual({
+      cooldown: '5m',
+      max_cooldown: '1h',
+      failure_threshold: 2,
+    });
+    expect(
+      parseConfig(
+        stringify({
+          ...input,
+          ai: {
+            ...input.ai,
+            failover: { cooldown: '2h', failure_threshold: 2 },
+          },
+        }),
+      ).ai.failover.max_cooldown,
+    ).toBe('2h');
+    expect(() =>
+      parseConfig(
+        stringify({
+          ...input,
+          ai: {
+            ...input.ai,
+            failover: {
+              cooldown: '10m',
+              max_cooldown: '5m',
+              failure_threshold: 2,
+            },
+          },
+        }),
+      ),
+    ).toThrow(ConfigurationError);
     expect(
       parseConfig(
         stringify({

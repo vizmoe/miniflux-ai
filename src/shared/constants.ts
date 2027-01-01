@@ -46,6 +46,20 @@ export const ENTRY_RECOVERY_RECHECK_MS = 300_000;
 export const ENTRY_RECOVERY_HOT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const ENTRY_RECOVERY_WARM_RECHECK_MS = 6 * 60 * 60 * 1000;
 export const ENTRY_RECOVERY_COLD_RECHECK_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_MAX_PROVIDER_COOLDOWN_MS = 60 * 60 * 1000;
+export const AI_OUTAGE_ERROR_CODES = [
+  'ai_network',
+  'ai_timeout',
+  'ai_rate_limited',
+  'ai_unavailable',
+  'ai_providers_unavailable',
+] as const;
+export const AI_CONFIG_RECOVERY_ERROR_CODES = [
+  ...AI_OUTAGE_ERROR_CODES,
+  'ai_auth',
+] as const;
+export const AI_AUTO_REQUEUE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const AI_AUTO_REQUEUE_BATCH_LIMIT = 100;
 
 export const FEATURE_STATES = [
   'scheduled',

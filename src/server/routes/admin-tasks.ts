@@ -44,16 +44,23 @@ export function registerAdminTaskRoutes(
         state: z.enum(TASK_STATES).optional(),
         type: z.enum(TASK_TYPES).optional(),
         entry_id: z.coerce.number().pipe(safeId).optional(),
+        actionable: z.enum(['true', 'false']).optional(),
         limit: z.coerce.number().int().min(1).max(1000).optional(),
         before_id: z.coerce.number().pipe(safeId).optional(),
       })
       .strict()
       .parse(request.query);
+    const list =
+      filter.actionable === 'true'
+        ? service.repository.listActionableDead(filter)
+        : service.repository.listTasks(filter);
     return httpDates({
-      tasks: service.repository
-        .listTasks(filter)
-        .map((t) => service.repository.safeTask(t)),
+      tasks: list.map((t) => service.repository.safeTask(t)),
     });
+  });
+  admin.post('/tasks/requeue-failed', async () => {
+    const tasks = service.repository.requeueActionable({ limit: 500 });
+    return { requeued: tasks.length };
   });
   admin.post<{ Params: { id: string } }>(
     '/tasks/:id/requeue',

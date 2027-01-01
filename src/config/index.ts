@@ -187,9 +187,20 @@ export const aiConfigSchema = z
     failover: z
       .object({
         cooldown: duration.prefault('5m'),
+        max_cooldown: duration.optional(),
         failure_threshold: number(1, 100).prefault(2),
       })
       .strict()
+      .transform((v) => ({
+        ...v,
+        max_cooldown:
+          v.max_cooldown ??
+          (durationMs(v.cooldown) > durationMs('1h') ? v.cooldown : '1h'),
+      }))
+      .refine((v) => durationMs(v.max_cooldown) >= durationMs(v.cooldown), {
+        message: 'max_cooldown_lt_cooldown',
+        path: ['max_cooldown'],
+      })
       .prefault({}),
   })
   .strict()

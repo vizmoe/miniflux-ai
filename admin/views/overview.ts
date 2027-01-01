@@ -26,7 +26,7 @@ function healthStrip(status: Status): string {
   return `<div class="health-strip" aria-label="Service health"><span class="health-pill"><span class="status-dot ${minifluxTone}" aria-hidden="true"></span><span>${esc(minifluxText)}</span></span><span class="health-pill"><span class="status-dot ${dbTone}" aria-hidden="true"></span><span>SQLite ${status.core.database ? 'OK' : 'error'}</span></span>${binding}</div>`;
 }
 
-function failedTasksPanel(tasks: Task[]): string {
+function failedTasksPanel(tasks: Task[], total: number): string {
   if (!tasks.length) return '';
   const rows = tasks
     .map((task) => {
@@ -37,7 +37,7 @@ function failedTasksPanel(tasks: Task[]): string {
       return `<li class="failed-task-row"><div class="failed-task-main"><div class="failed-task-title"><strong>${esc(label(task.type))}</strong><span class="small mono">#${task.id}${entryMeta}</span></div><div class="failed-task-meta">${errorCode}<span class="small">${esc(date(task.updated_at))}</span></div></div><button type="button" data-requeue="${task.id}" ${task.requeueable ? '' : 'disabled'}>Retry</button></li>`;
     })
     .join('');
-  return `<section class="panel attention-panel" aria-label="Failed tasks"><div class="panel-heading"><div class="panel-heading-title"><h2>Failed tasks</h2><span class="badge danger">${num(tasks.length)}</span></div></div><ul class="failed-task-list">${rows}</ul></section>`;
+  return `<section class="panel attention-panel" aria-label="Failed tasks"><div class="panel-heading"><div class="panel-heading-title"><h2>Failed tasks</h2><span class="badge danger">${num(total)}</span></div><button type="button" data-action="requeue-all" data-count="${total}">Retry all</button></div><ul class="failed-task-list">${rows}</ul></section>`;
 }
 
 export function renderOverview(data: OverviewData): string {
@@ -46,7 +46,7 @@ export function renderOverview(data: OverviewData): string {
   const translated = translation.ready ?? 0;
   const summarized = stats.features.summary.ready ?? 0;
   const waiting = (translation.pending ?? 0) + (translation.processing ?? 0);
-  const dead = stats.tasks.dead ?? 0;
+  const dead = stats.actionable_failed;
   const setupBanner = !model.configured
     ? '<div class="setup-banner"><strong>Add a provider to start processing entries.</strong><a class="button primary" href="/" data-route="model">Configure</a></div>'
     : '';
@@ -77,5 +77,5 @@ export function renderOverview(data: OverviewData): string {
         `<div class="stat-cell"><div class="stat-top"><span>${title}</span><span class="status-dot ${tone}" aria-hidden="true"></span></div><div class="stat-number">${num(value)}</div><div class="small">${sub}</div></div>`,
     )
     .join('')}</section>`;
-  return `${heading('Overview', healthStrip(status))}${setupBanner}${restartBanner}${statStrip}${failedTasksPanel(failedTasks)}${renderEntriesSection(entries, filter, cursor)}`;
+  return `${heading('Overview', healthStrip(status))}${setupBanner}${restartBanner}${statStrip}${failedTasksPanel(failedTasks, dead)}${renderEntriesSection(entries, filter, cursor)}`;
 }

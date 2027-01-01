@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { computeSourceIntegritySignature } from '../src/html/ownership.js';
+import { WorkError } from '../src/shared/errors.js';
 import {
   chat,
   generated,
@@ -492,5 +493,183 @@ describe('public, webhook and Admin boundaries', () => {
     await f.drain();
     expect(await f.service.summaries()).toBe(0);
     expect(f.service.repository.artifacts(1)).toHaveLength(2);
+  });
+  it('defers ai_providers_unavailable without spending attempts and auto-recovers recent dead AI-outage tasks', async () => {
+    const f = await setup(
+      'features:\n  summary:\n    enabled: false\nai:\n  failover:\n    failure_threshold: 3\nqueue:\n  retry:\n    initial_delay: 1s\n    max_attempts: 2\n',
+    );
+    await f.prepare();
+
+    // 1. ai_providers_unavailable must not advance attempts or dead-letter a task.
+    f.upstream.entries.set(1, entry(1));
+    await f.service.ingest.poll();
+    const firstTask = f.service.repository.listTasks({
+      type: 'generate_artifacts',
+      entry_id: 1,
+    })[0]!;
+    const claimed = f.service.repository.claim(4, 60_000)!;
+    expect(claimed.id).toBe(firstTask.id);
+    expect(claimed.attempts).toBe(1);
+    f.service.repository.settle(
+      claimed,
+      new WorkError('ai_providers_unavailable', 'overload', true, 300_000),
+    );
+    const deferred = f.service.repository.task(firstTask.id)!;
+    expect(deferred.state).toBe('pending');
+    expect(deferred.attempts).toBe(0);
+    expect(deferred.run_after).toBeGreaterThanOrEqual(Date.now() + 290_000);
+
+    // 2. Drive task #1 to dead through a real AI outage so ProviderPool enters cooling,
+    // and seed task #2 (translation_invalid) and aged task #3 (>24h old ai_network).
+    f.service.db.run('UPDATE tasks SET run_after=0 WHERE id=?', firstTask.id);
+    f.upstream.intercept = (url) =>
+      url.pathname.endsWith('/chat/completions')
+        ? response({}, 503)
+        : undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      f.service.db.run('UPDATE tasks SET run_after=0 WHERE id=?', firstTask.id);
+      f.service.queue.tick();
+      await f.service.queue.idle();
+    }
+    expect(f.service.repository.task(firstTask.id)!.state).toBe('dead');
+    expect(f.service.repository.task(firstTask.id)!.last_error?.code).toBe(
+      'ai_unavailable',
+    );
+    f.upstream.intercept = undefined;
+
+    f.upstream.entries.set(2, entry(2));
+    f.upstream.entries.set(3, entry(3));
+    await f.service.ingest.poll();
+    const [task2] = f.service.repository.listTasks({
+      type: 'generate_artifacts',
+      entry_id: 2,
+    });
+    const [task3] = f.service.repository.listTasks({
+      type: 'generate_artifacts',
+      entry_id: 3,
+    });
+    for (const [task, err] of [
+      [task2!, new WorkError('translation_invalid', 'invalid_response', false)],
+      [task3!, new WorkError('ai_network', 'network', true)],
+    ] as const) {
+      f.service.db.run(
+        "UPDATE tasks SET state='leased',attempts=2,lease_owner='test-owner',lease_expires_at=? WHERE id=?",
+        Date.now() + 60_000,
+        task.id,
+      );
+      f.service.repository.settle(f.service.repository.task(task.id)!, err);
+    }
+    // Age task #3 past the 24h auto-recovery window.
+    f.service.db.run(
+      'UPDATE tasks SET updated_at=? WHERE id=?',
+      Date.now() - 25 * 60 * 60 * 1000,
+      task3!.id,
+    );
+    expect(f.service.repository.task(task2!.id)!.state).toBe('dead');
+    expect(f.service.repository.task(task3!.id)!.state).toBe('dead');
+
+    // 3. When AI recovers and succeeds on a new entry (#4), recent ai_unavailable (#1)
+    // auto-requeues and completes, while per-entry translation_invalid (#2) and aged #3 stay dead.
+    f.upstream.entries.set(4, entry(4));
+    await f.service.ingest.poll();
+    await f.drain();
+    expect(f.service.repository.task(firstTask.id)!.state).toBe('done');
+    expect(f.service.repository.task(task2!.id)!.state).toBe('dead');
+    expect(f.service.repository.task(task3!.id)!.state).toBe('dead');
+
+    // 4. Superseded dead render tasks are excluded from actionable_failed, actionable list, and requeue-failed.
+    const supersededRender = f.service.repository.createTask(
+      'render',
+      'render:1:1',
+      1,
+      {
+        schema_version: 1,
+        render_generation: 1,
+        retry_policy: {
+          initial_delay_ms: 1000,
+          multiplier: 2,
+          max_delay_ms: 60_000,
+          jitter_ratio: 0,
+          max_attempts: 2,
+        },
+      },
+    );
+    f.service.db.run(
+      "UPDATE tasks SET state='dead',last_error=? WHERE id=?",
+      JSON.stringify(
+        new WorkError('source_changed', 'validation', false).detail,
+      ),
+      supersededRender.id,
+    );
+    expect(
+      f.service.repository.requeueReason(
+        f.service.repository.task(supersededRender.id)!,
+      ),
+    ).toEqual({ code: 'task_superseded', reason: 'render_superseded' });
+
+    const stats = (
+      await f.app.inject({ url: '/admin/stats', headers: auth })
+    ).json();
+    expect(stats.tasks.dead).toBe(3);
+    expect(stats.actionable_failed).toBe(2);
+
+    const actionable = (
+      await f.app.inject({
+        url: '/admin/tasks?state=dead&actionable=true',
+        headers: auth,
+      })
+    ).json();
+    expect(
+      actionable.tasks
+        .map((t: { id: number }) => t.id)
+        .sort((a: number, b: number) => a - b),
+    ).toEqual([task2!.id, task3!.id].sort((a, b) => a - b));
+
+    // 5. Batch requeue-failed requeues only actionable dead tasks and skips superseded ones.
+    const batch = await f.app.inject({
+      method: 'POST',
+      url: '/admin/tasks/requeue-failed',
+      headers: auth,
+    });
+    expect(batch.statusCode).toBe(200);
+    expect(batch.json()).toEqual({ requeued: 2 });
+    expect(f.service.repository.task(supersededRender.id)!.state).toBe('dead');
+    await f.drain();
+    expect(f.service.repository.task(task2!.id)!.state).toBe('done');
+    expect(f.service.repository.task(task3!.id)!.state).toBe('done');
+
+    // 6. Updating model settings auto-requeues recent ai_auth dead tasks.
+    f.upstream.entries.set(5, entry(5));
+    await f.service.ingest.poll();
+    const [task5] = f.service.repository.listTasks({
+      type: 'generate_artifacts',
+      entry_id: 5,
+    });
+    f.service.db.run(
+      "UPDATE tasks SET state='leased',attempts=1,lease_owner='auth-owner',lease_expires_at=? WHERE id=?",
+      Date.now() + 60_000,
+      task5!.id,
+    );
+    f.service.repository.settle(
+      f.service.repository.task(task5!.id)!,
+      new WorkError('ai_auth', 'auth', false),
+    );
+    expect(f.service.repository.task(task5!.id)!.state).toBe('dead');
+    const currentModel = f.service.modelSettings.view();
+    const save = await f.app.inject({
+      method: 'PUT',
+      url: '/admin/model',
+      headers: auth,
+      payload: {
+        revision: currentModel.revision,
+        failover: currentModel.failover,
+        providers: currentModel.providers.map(
+          ({ health: _h, api_key_configured: _c, api_key_preview: _p, ...p }) =>
+            p,
+        ),
+      },
+    });
+    expect(save.statusCode).toBe(200);
+    expect(f.service.repository.task(task5!.id)!.state).toBe('pending');
   });
 });

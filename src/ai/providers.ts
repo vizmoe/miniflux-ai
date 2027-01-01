@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto';
 import type { AiConfiguration, AiProvider } from '../config/index.js';
+import { DEFAULT_MAX_PROVIDER_COOLDOWN_MS } from '../shared/constants.js';
 import { durationMs } from '../shared/primitives.js';
 import { WorkError } from '../shared/errors.js';
+
+type PoolConfiguration = Omit<AiConfiguration, 'failover'> & {
+  failover: Omit<AiConfiguration['failover'], 'max_cooldown'> & {
+    max_cooldown?: string;
+  };
+};
 
 type Health = {
   fingerprint: string;
   failures: number;
+  coolingRounds: number;
   retryAt: number | null;
   probe: Promise<void> | null;
   epoch: number;
@@ -41,12 +49,14 @@ async function waitForRecovery(probes: Promise<void>[], signal: AbortSignal) {
 /** One shared circuit per configured service, across every Feature and language review. */
 export class ProviderPool {
   private readonly states = new Map<string, Health>();
+  private verified = false;
   constructor(
-    private readonly configuration: () => AiConfiguration,
+    private readonly configuration: () => PoolConfiguration,
     private readonly now = Date.now,
+    private readonly onRecovered?: () => void,
   ) {}
-  private current(): AiConfiguration {
-    let config: AiConfiguration;
+  private current(): PoolConfiguration {
+    let config: PoolConfiguration;
     try {
       config = structuredClone(this.configuration());
     } catch {
@@ -57,15 +67,18 @@ export class ProviderPool {
       if (!ids.has(id)) this.states.delete(id);
     for (const p of config.providers) {
       const identity = fingerprint(p);
-      if (this.states.get(p.id)?.fingerprint !== identity)
+      if (this.states.get(p.id)?.fingerprint !== identity) {
+        this.verified = false;
         this.states.set(p.id, {
           fingerprint: identity,
           failures: 0,
+          coolingRounds: 0,
           retryAt: null,
           probe: null,
           epoch: 0,
           lastFailure: null,
         });
+      }
     }
     return config;
   }
@@ -110,7 +123,7 @@ export class ProviderPool {
     h: Health,
     epoch: number,
     probe: boolean,
-    config: AiConfiguration,
+    config: PoolConfiguration,
     error: WorkError,
   ): void {
     if (this.states.get(provider.id) !== h) return;
@@ -127,16 +140,26 @@ export class ProviderPool {
       h.failures >= config.failover.failure_threshold ||
       error.retryAfterMs > 0
     ) {
-      h.retryAt =
-        this.now() +
-        Math.max(durationMs(config.failover.cooldown), error.retryAfterMs);
+      const baseCooldown = durationMs(config.failover.cooldown);
+      const maxCooldown = Math.max(
+        baseCooldown,
+        config.failover.max_cooldown
+          ? durationMs(config.failover.max_cooldown)
+          : DEFAULT_MAX_PROVIDER_COOLDOWN_MS,
+      );
+      const incremental = Math.min(
+        baseCooldown * 2 ** Math.min(h.coolingRounds, 30),
+        maxCooldown,
+      );
+      h.coolingRounds++;
+      h.retryAt = this.now() + Math.max(incremental, error.retryAfterMs);
       h.epoch++;
     }
   }
   private async runAttempt<T>(
     provider: AiProvider,
     h: Health,
-    config: AiConfiguration,
+    config: PoolConfiguration,
     attempt: (provider: AiProvider) => Promise<T>,
     signal: AbortSignal,
   ): Promise<{ ok: true; value: T } | { ok: false; error: WorkError }> {
@@ -149,9 +172,13 @@ export class ProviderPool {
     const epoch = h.epoch;
     const succeeded = () => {
       if (this.states.get(provider.id) !== h || h.epoch !== epoch) return;
+      const recovered = !this.verified || h.retryAt !== null || h.failures > 0;
+      this.verified = true;
       h.failures = 0;
+      h.coolingRounds = 0;
       h.retryAt = null;
       h.lastFailure = null;
+      if (recovered) this.onRecovered?.();
     };
     try {
       const value = await attempt(provider);

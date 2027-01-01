@@ -167,7 +167,11 @@ export class AiClient {
   private readonly pool: ProviderPool;
   constructor(
     concurrency: number,
-    configuration: () => AiConfiguration,
+    configuration: () => Omit<AiConfiguration, 'failover'> & {
+      failover: Omit<AiConfiguration['failover'], 'max_cooldown'> & {
+        max_cooldown?: string;
+      };
+    },
     private readonly fetcher: Fetch = fetch,
     private readonly observe: (
       model: string,
@@ -177,9 +181,10 @@ export class AiClient {
       bytes: number,
     ) => void = () => {},
     now: () => number = Date.now,
+    onRecovered?: () => void,
   ) {
     this.semaphore = new PrioritySemaphore(concurrency);
-    this.pool = new ProviderPool(configuration, now);
+    this.pool = new ProviderPool(configuration, now, onRecovered);
   }
   async call(
     snapshot: AiExecution,
