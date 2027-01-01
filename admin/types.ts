@@ -1,5 +1,9 @@
 import type { dashboard, listEntries } from '../src/admin/queries.js';
-import type { ModelSettings } from '../src/admin/model.js';
+import type {
+  DiscoverModelsResult,
+  ModelSettings,
+  TestProviderResult,
+} from '../src/admin/model.js';
 import type { ScopeSettings } from '../src/admin/scopes.js';
 export type Scopes = ReturnType<ScopeSettings['view']>;
 export interface Subscriptions {
@@ -8,6 +12,8 @@ export interface Subscriptions {
 }
 export type Dashboard = ReturnType<typeof dashboard>;
 export type Model = ReturnType<ModelSettings['view']>;
+export type ModelDiscoveryResult = DiscoverModelsResult;
+export type ModelTestResult = TestProviderResult;
 export type EntryList = Omit<ReturnType<typeof listEntries>, 'entries'> & {
   entries: Entry[];
 };

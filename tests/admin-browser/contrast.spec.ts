@@ -81,6 +81,11 @@ async function checkContrast(page: Page) {
       '.error-panel',
       '.task-error',
       '.notice:not(:empty)',
+      '.probe-status:not([hidden])',
+      '.field-hint:not([hidden])',
+      '.model-option',
+      '.model-discovery-meta',
+      '.provider-title',
       'summary',
       'pre',
       '.chart text',
@@ -174,6 +179,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.locator('.page-heading')).toBeVisible();
       await checkContrast(page);
     }
+    await page.goto('/console/#model');
+    await page
+      .locator('[data-provider]')
+      .first()
+      .getByRole('button', { name: 'Discover models', exact: true })
+      .click();
+    await expect(
+      page.locator('[data-provider]').first().locator('[data-discovery-panel]'),
+    ).toBeVisible();
+    await page
+      .locator('[data-provider]')
+      .first()
+      .getByRole('button', { name: 'Test connection', exact: true })
+      .click();
+    await expect(
+      page.locator('[data-provider]').first().locator('[data-probe-status]'),
+    ).toContainText('Connected');
+    await checkContrast(page);
     await page.goto('/console/#entries');
     await page
       .getByRole('button', { name: 'View entry 6', exact: true })

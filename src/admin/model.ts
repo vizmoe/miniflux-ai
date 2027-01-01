@@ -9,7 +9,16 @@ import type { Config } from '../config/index.js';
 import { canonicalJson } from '../shared/primitives.js';
 import type { YamlConfiguration } from '../config/store.js';
 import type { AiClient } from '../ai/client.js';
+import {
+  discoverModels,
+  testProvider,
+  type DiscoverModelsResult,
+  type TestProviderResult,
+} from '../ai/probe.js';
 import { ApiError } from '../shared/errors.js';
+import type { Fetch } from '../shared/http.js';
+
+export type { DiscoverModelsResult, TestProviderResult };
 
 const updateSchema = z
   .object({
@@ -24,6 +33,24 @@ const updateSchema = z
     failover: aiConfigSchema.shape.failover,
   })
   .strict();
+
+const probeBaseSchema = z
+  .object({
+    id: z.union([z.literal(''), providerSchema.shape.id]).optional(),
+    base_url: providerSchema.shape.base_url,
+    api_key: z.string().max(4096).optional(),
+    request_timeout_ms: z.int().min(1).max(600000).optional(),
+  })
+  .strict();
+
+const discoverSchema = probeBaseSchema;
+
+const testSchema = probeBaseSchema
+  .extend({
+    model: providerSchema.shape.model,
+  })
+  .strict();
+
 const restartSettings = (c: Config) =>
   canonicalJson({
     ...c,
@@ -37,6 +64,7 @@ export class ModelSettings {
     private readonly startup: Config,
     private readonly health: () => ReturnType<AiClient['health']>,
     private readonly changed: () => void = () => {},
+    private readonly fetcher: Fetch = fetch,
   ) {}
   get configured(): boolean {
     try {
@@ -69,6 +97,7 @@ export class ModelSettings {
       revision,
       source: 'yaml' as const,
       restart_required: this.restartRequired(config),
+      allow_insecure_http: config.runtime.allow_insecure_http,
       configured: config.ai.providers.some((p) => p.enabled),
       max_concurrent_requests: config.ai.max_concurrent_requests,
       failover: config.ai.failover,
@@ -84,6 +113,44 @@ export class ModelSettings {
         },
       })),
     };
+  }
+  private resolveProbeTarget(data: z.infer<typeof probeBaseSchema>) {
+    const { config } = this.configuration.read();
+    if (
+      !config.runtime.allow_insecure_http &&
+      data.base_url.startsWith('http:')
+    )
+      throw new ApiError(400, 'https_required');
+    const supplied = data.api_key?.trim() ?? '';
+    let api_key: string | undefined;
+    if (supplied) {
+      if (/[\r\n]/.test(supplied) || /\$\{[^}]+\}/.test(supplied))
+        throw new ApiError(400, 'invalid_request');
+      api_key = supplied;
+    } else if (data.id) {
+      const existing = config.ai.providers.find((p) => p.id === data.id);
+      if (existing) {
+        if (existing.base_url !== data.base_url)
+          throw new ApiError(400, 'api_key_required');
+        api_key = existing.api_key;
+      }
+    }
+    return {
+      base_url: data.base_url,
+      api_key,
+      timeout_ms: data.request_timeout_ms,
+    };
+  }
+  async discover(input: unknown): Promise<DiscoverModelsResult> {
+    const data = discoverSchema.parse(input);
+    return discoverModels(this.resolveProbeTarget(data), this.fetcher);
+  }
+  async test(input: unknown): Promise<TestProviderResult> {
+    const data = testSchema.parse(input);
+    return testProvider(
+      { ...this.resolveProbeTarget(data), model: data.model },
+      this.fetcher,
+    );
   }
   update(input: unknown) {
     const data = updateSchema.parse(input);

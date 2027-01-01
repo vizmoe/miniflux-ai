@@ -250,6 +250,11 @@ export class FakeUpstream {
     envelope: Envelope,
     index: number,
   ) => Response | Promise<Response>;
+  models: Array<{ id: string; owned_by?: string }> = [
+    { id: 'test-model', owned_by: 'test-provider' },
+    { id: 'deepseek-chat', owned_by: 'deepseek' },
+    { id: 'qwen2.5:14b', owned_by: 'ollama' },
+  ];
   intercept?: (
     url: URL,
     method: string,
@@ -268,9 +273,18 @@ export class FakeUpstream {
     init?.signal?.throwIfAborted();
     const custom = await this.intercept?.(url, method, body);
     if (custom) return custom;
+    if (url.pathname === '/v1/models' && method === 'GET') {
+      return response({ object: 'list', data: this.models });
+    }
     if (url.pathname === '/v1/chat/completions') {
       const request = body as { messages: Array<{ content: string }> };
-      const envelope = JSON.parse(request.messages[1]!.content) as Envelope;
+      const parsed = JSON.parse(request.messages[1]!.content) as {
+        operation?: string;
+      };
+      if (parsed.operation === 'connectivity_check') {
+        return chat({ ok: true });
+      }
+      const envelope = parsed as Envelope;
       if (envelope.operation === 'detect_language') {
         this.languageInputs.push(envelope);
         return this.languageHandler

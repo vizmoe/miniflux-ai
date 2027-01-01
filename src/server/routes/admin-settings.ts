@@ -32,6 +32,12 @@ export function registerAdminSettingsRoutes(
   admin.put('/model', { bodyLimit: 262144 }, async (request) =>
     service.modelSettings.update(parseJsonBody(request.body)),
   );
+  admin.post('/model/discover', { bodyLimit: 16384 }, async (request) =>
+    service.modelSettings.discover(parseJsonBody(request.body)),
+  );
+  admin.post('/model/test', { bodyLimit: 16384 }, async (request) =>
+    service.modelSettings.test(parseJsonBody(request.body)),
+  );
   admin.get('/config', async () => service.modelSettings.configView());
   admin.get('/scopes', async () => service.scopeSettings.view());
   admin.put('/scopes', { bodyLimit: 262144 }, async (request) =>

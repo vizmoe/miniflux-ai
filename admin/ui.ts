@@ -23,6 +23,8 @@ const icons: Record<string, string> = {
   refresh:
     '<path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 3M4 16l2 3a7 7 0 0 0 12-2"/>',
   logout: '<path d="M10 4H4v16h6m4-13 5 5-5 5M9 12h11"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  plug: '<path d="M12 22v-5M9 8V2M15 8V2M18 8v4a6 6 0 0 1-12 0V8z"/>',
 };
 
 export const icon = (name: string) =>
