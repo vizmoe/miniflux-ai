@@ -9,10 +9,9 @@ A companion service for one Miniflux account. It translates articles, generates 
    ```sh
    mkdir -p config
    cp config.example.yaml config/config.yaml
-   openssl rand -hex 32
    ```
 
-2. Edit `config/config.yaml`. Set your Miniflux base URL and API key, and replace `server.admin_token` with the generated token. The configuration is YAML; environment-variable interpolation inside it is not supported. You can leave `ai.providers` empty and configure a provider through the console.
+2. Edit `config/config.yaml`. Set your Miniflux base URL and API key. `server.admin_token` is optional: leave it unset when running on loopback, a private network, or behind external proxy authentication, or set a random token (`openssl rand -hex 32`) to require built-in console login and Bearer API auth. The configuration is YAML; environment-variable interpolation inside it is not supported. You can leave `ai.providers` empty and configure a provider through the console.
 
 3. Give the container permission to read and atomically replace the configuration. The image runs as UID/GID `1000:1000`; the entire configuration directory must be writable by that user. For a Linux host:
 
@@ -31,7 +30,7 @@ A companion service for one Miniflux account. It translates articles, generates 
    docker compose logs -f miniflux-ai
    ```
 
-5. Open <http://localhost:8080/> and sign in with the admin token. Under **Models**, enter a provider ID, a Chat Completions API base URL, an API key and a model ID. A base URL normally ends in `/v1`; do not append `/chat/completions`.
+5. Open <http://localhost:8080/> (and sign in with the admin token if `server.admin_token` is configured). Under **Models**, enter a provider ID, a Chat Completions API base URL, an API key and a model ID. A base URL normally ends in `/v1`; do not append `/chat/completions`.
 
 The example starts in provider setup mode. `/healthz` succeeds when the HTTP server is running; `/readyz` remains unavailable until the model, Miniflux account binding and ingestion bootstrap are ready. Saving a provider does not make a test model call.
 
@@ -77,7 +76,7 @@ Configure Miniflux to deliver new-entry events to `/webhook/miniflux` with the s
 
 ### Backfill and management API
 
-The console uses an HTTP-only session cookie with same-origin checks for writes. Scripts can use `Authorization: Bearer <admin-token>` for `/admin/*` endpoints.
+When `server.admin_token` is configured, the console uses an HTTP-only session cookie with same-origin checks for writes, and scripts use `Authorization: Bearer <admin-token>` for `/admin/*` endpoints. When `server.admin_token` is omitted, the console and `/admin/*` APIs are accessible without login while still rejecting cross-site browser requests.
 
 Preview a historical batch before admitting it:
 

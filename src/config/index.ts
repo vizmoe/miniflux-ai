@@ -348,8 +348,6 @@ export const configSchema = z
       });
     if (v.ingestion.webhook.enabled && !v.ingestion.webhook.secret)
       issue(['ingestion', 'webhook', 'secret']);
-    if (!v.server.admin_token && !v.ai.providers.some((p) => p.enabled))
-      issue(['ai', 'providers']);
     const digest = v.features.digest;
     if (digest.enabled && digest.jobs.length && !digest.public_base_url)
       issue(['features', 'digest', 'public_base_url']);

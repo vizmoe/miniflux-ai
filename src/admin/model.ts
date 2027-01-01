@@ -106,6 +106,7 @@ export class ModelSettings {
       revision,
       source: 'yaml' as const,
       restart_required: this.restartRequired(config),
+      auth_required: Boolean(this.startup.server.admin_token),
       allow_insecure_http: config.runtime.allow_insecure_http,
       configured: config.ai.providers.some((p) => p.enabled),
       max_concurrent_requests: config.ai.max_concurrent_requests,

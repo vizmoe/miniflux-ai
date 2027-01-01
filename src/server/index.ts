@@ -31,23 +31,21 @@ export function buildServer(service: Service) {
   registerWebhookRoutes(app, service);
   registerDigestPublicRoutes(app, service);
 
-  if (service.config.server.admin_token) {
-    registerConsole(app);
-    const sessions = new AdminSessions(service);
-    sessions.register(app);
-    void app.register(
-      async (admin) => {
-        admin.addHook('onRequest', async (request, reply) => {
-          reply.header('Cache-Control', 'no-store');
-          sessions.authorize(request);
-        });
-        registerAdminEntryRoutes(admin, service);
-        registerAdminTaskRoutes(admin, service);
-        registerAdminSettingsRoutes(admin, service);
-        registerAdminOperationRoutes(admin, service);
-      },
-      { prefix: '/admin' },
-    );
-  }
+  registerConsole(app);
+  const sessions = new AdminSessions(service);
+  sessions.register(app);
+  void app.register(
+    async (admin) => {
+      admin.addHook('onRequest', async (request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        sessions.authorize(request);
+      });
+      registerAdminEntryRoutes(admin, service);
+      registerAdminTaskRoutes(admin, service);
+      registerAdminSettingsRoutes(admin, service);
+      registerAdminOperationRoutes(admin, service);
+    },
+    { prefix: '/admin' },
+  );
   return app;
 }

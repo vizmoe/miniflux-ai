@@ -51,6 +51,7 @@ let currentRoute: RouteId = readInitialRoute();
 history.replaceState({ route: currentRoute }, '', location.pathname);
 
 let authenticated = false,
+  authRequired = true,
   version = 0;
 let model: Model | undefined;
 let scopeEditor: ScopeEditor | undefined;
@@ -105,6 +106,7 @@ function login() {
   dialog.close();
   notice.textContent = '';
   mountLoginView(app, skip, api, async () => {
+    authRequired = true;
     authenticated = true;
     shell();
     await render();
@@ -121,7 +123,10 @@ function shell() {
         `<a href="/" data-nav="${id}" data-route="${id}">${icon(id)}<span>${text}</span></a>`,
     )
     .join('');
-  app.innerHTML = `<header class="site-header"><div class="site-header-inner"><a class="wordmark" href="/" data-route="overview"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></a><nav aria-label="Main">${navigation}</nav><button class="logout" data-action="logout">${icon('logout')}Sign out</button></div></header><main id="content" tabindex="-1"></main>`;
+  const signOut = authRequired
+    ? `<button class="logout" data-action="logout">${icon('logout')}Sign out</button>`
+    : '';
+  app.innerHTML = `<header class="site-header"><div class="site-header-inner"><a class="wordmark" href="/" data-route="overview"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></a><nav aria-label="Main">${navigation}</nav>${signOut}</div></header><main id="content" tabindex="-1"></main>`;
 }
 
 async function prepareScopeEditor(ticket: number) {
@@ -396,11 +401,13 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 try {
-  await api<Model>('/admin/model');
+  const initial = await api<Model>('/admin/model');
+  authRequired = initial.auth_required;
   authenticated = true;
   shell();
   await render();
 } catch (error) {
+  authRequired = true;
   login();
   if (!(error instanceof HttpError && error.status === 401)) failed(error);
 }
