@@ -104,6 +104,7 @@ export async function createService(
         queue.wake();
       }
     },
+    options.fetch,
   );
   const gate = () => binding.open && modelSettings.configured;
   const generator = new ArtifactGenerator(ai, (level) =>

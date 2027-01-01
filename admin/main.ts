@@ -15,6 +15,7 @@ import {
   type EntryFilter,
 } from './views/entries.js';
 import { mountLoginView } from './views/login.js';
+import { bindModelForm } from './model-actions.js';
 import { providerCard, readModelForm, renderModelView } from './views/model.js';
 import { renderOverview } from './views/overview.js';
 import { renderSystemView } from './views/system.js';
@@ -173,6 +174,9 @@ async function render() {
 }
 
 function bindForms() {
+  const modelForm = document.querySelector<HTMLFormElement>('#model-form');
+  if (modelForm && model)
+    bindModelForm(modelForm, api, model.allow_insecure_http);
   for (const id of ['entry-filter', 'task-filter', 'model-form'])
     document.getElementById(id)?.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -223,7 +227,10 @@ async function namedAction(target: HTMLElement) {
       const list = document.querySelector('#provider-list')!;
       if (list.children.length >= 32)
         throw new Error('Up to 32 providers allowed.');
-      list.insertAdjacentHTML('beforeend', providerCard());
+      list.insertAdjacentHTML(
+        'beforeend',
+        providerCard(undefined, model?.allow_insecure_http ?? true),
+      );
       list.lastElementChild?.querySelector('input')?.focus();
       break;
     }

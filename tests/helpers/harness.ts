@@ -147,13 +147,34 @@ export async function startHarness(port = 0) {
       }
       return send(entry);
     }
+    if (url.pathname === '/v1/models' && request.method === 'GET') {
+      return send({
+        object: 'list',
+        data: [
+          { id: 'fixture-model', owned_by: 'fixture' },
+          { id: 'fixture-fast', owned_by: 'fixture' },
+        ],
+      });
+    }
     if (url.pathname === '/v1/chat/completions') {
       const input = await bodyOf(request);
       const messages = input.messages as { role: string; content: string }[];
+      const userPayload = JSON.parse(
+        messages.find((m) => m.role === 'user')!.content,
+      ) as { operation?: string };
+      if (userPayload.operation === 'connectivity_check') {
+        return send({
+          choices: [
+            {
+              message: { content: JSON.stringify({ ok: true }) },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 },
+        });
+      }
       const { parseEnvelope } = await import('../../src/ai/protocol.js');
-      const envelope = parseEnvelope(
-        JSON.parse(messages.find((m) => m.role === 'user')!.content),
-      );
+      const envelope = parseEnvelope(userPayload);
       aiOperations.push(envelope.operation);
       let result: unknown;
       switch (envelope.operation) {
