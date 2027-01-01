@@ -5,7 +5,8 @@ test('device color scheme applies immediately and preserves the session and form
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto('/console/');
+  await page.goto('/');
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   const darkBackground = await page

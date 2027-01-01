@@ -21,13 +21,13 @@ it('distinguishes a missing build from asset permission and I/O failures', async
     vi.mocked(fs.readFile).mockRejectedValueOnce(
       Object.assign(new Error('missing'), { code: 'ENOENT' }),
     );
-    expect((await app.inject('/console/')).json()).toEqual({
+    expect((await app.inject('/')).json()).toEqual({
       code: 'console_build_missing',
     });
     for (const code of ['EACCES', 'EIO']) {
       const error = Object.assign(new Error('fixture I/O failure'), { code });
       vi.mocked(fs.readFile).mockRejectedValueOnce(error);
-      expect((await app.inject('/console/')).json()).toEqual({
+      expect((await app.inject('/')).json()).toEqual({
         code: 'service_unavailable',
       });
       expect(failures.at(-1)).toBe(error);

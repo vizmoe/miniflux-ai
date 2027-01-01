@@ -69,10 +69,10 @@ async function ingestExample(entry = exampleEntry()) {
 it('serves built console assets and enforces authentication and same-origin protection', async () => {
   expect((await fetch(harness.url + '/healthz')).status).toBe(200);
   expect((await fetch(harness.url + '/admin/config')).status).toBe(401);
-  const html = await fetch(harness.url + '/console/');
-  expect(html.status).toBe(200);
-  expect(await html.text()).toContain('/console/app.js');
-  const js = await fetch(harness.url + '/console/app.js');
+  const rootHtml = await fetch(harness.url + '/');
+  expect(rootHtml.status).toBe(200);
+  expect(await rootHtml.text()).toContain('/app.js');
+  const js = await fetch(harness.url + '/app.js');
   expect(js.headers.get('content-type')).toContain('javascript');
   expect((await js.text()).length).toBeGreaterThan(1000);
   const config = await (await api('/admin/config')).text();

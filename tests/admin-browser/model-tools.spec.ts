@@ -7,9 +7,11 @@ test('auto-discovered model combobox, masked API keys, presets, fixed timeout, a
   page.on('pageerror', (error) => errors.push(error.message));
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('/console/#model');
+  await page.goto('/');
   await page.getByLabel('Admin token').fill('test-admin-credential');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Models', exact: true }).click();
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(
     page.getByRole('heading', { name: 'Models', exact: true }),
   ).toBeVisible();
@@ -159,13 +161,14 @@ test('auto-discovered model combobox, masked API keys, presets, fixed timeout, a
       added.getByRole('button', { name: 'Remove ollama', exact: true }),
     ).toBeVisible();
 
-    // Capture full-site dark screenshots for visual audit.
-    for (const [route, file] of [
-      ['entries', 'entries-dark.png'],
-      ['tasks', 'tasks-dark.png'],
-      ['system', 'system-dark.png'],
+    // Capture full-site dark screenshots for visual audit and verify URL stays clean at /.
+    for (const [label, file] of [
+      ['Entries', 'entries-dark.png'],
+      ['Tasks', 'tasks-dark.png'],
+      ['System', 'system-dark.png'],
     ] as const) {
-      await page.goto(`/console/#${route}`);
+      await page.getByRole('link', { name: label, exact: true }).click();
+      await expect(page).toHaveURL('http://127.0.0.1:4199/');
       await expect(page.locator('.page-heading')).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath(file),

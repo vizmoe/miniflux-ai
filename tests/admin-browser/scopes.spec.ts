@@ -95,9 +95,13 @@ test('administrator limits processing with both lists and sees blocklist priorit
 });
 
 async function signIn(page: Page) {
-  await page.goto('/console/#scopes');
+  await page.goto('/');
   await page.getByLabel('Admin token').fill('test-admin-credential');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page
+    .getByRole('link', { name: 'Processing rules', exact: true })
+    .click();
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(
     page.getByRole('region', { name: 'Blocklist', exact: true }),
   ).toBeVisible();

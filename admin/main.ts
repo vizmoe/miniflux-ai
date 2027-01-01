@@ -34,6 +34,21 @@ const routes = [
   ['scopes', 'Processing rules'],
   ['system', 'System'],
 ] as const;
+type RouteId = (typeof routes)[number][0];
+const routeIds = new Set<string>(routes.map(([id]) => id));
+const isRoute = (value: unknown): value is RouteId =>
+  typeof value === 'string' && routeIds.has(value);
+
+function readInitialRoute(): RouteId {
+  const fromHash = location.hash.slice(1).split('?')[0];
+  if (isRoute(fromHash)) return fromHash;
+  const fromState = (history.state as { route?: unknown } | null)?.route;
+  if (isRoute(fromState)) return fromState;
+  return 'overview';
+}
+
+let currentRoute: RouteId = readInitialRoute();
+history.replaceState({ route: currentRoute }, '', location.pathname);
 
 let authenticated = false,
   version = 0;
@@ -49,7 +64,16 @@ let entryFilter: EntryFilter = {
   },
   taskFilter: TaskFilter = { state: '', type: '' };
 
-const route = () => location.hash.slice(1).split('?')[0] || 'overview';
+const route = (): RouteId => currentRoute;
+
+function navigate(next: RouteId) {
+  notice.textContent = '';
+  if (next !== currentRoute) {
+    currentRoute = next;
+    history.pushState({ route: next }, '', location.pathname);
+  }
+  void render();
+}
 
 const api = createApiClient(() => login());
 
@@ -94,10 +118,10 @@ function shell() {
   const navigation = routes
     .map(
       ([id, text]) =>
-        `<a href="#${id}" data-nav="${id}">${icon(id)}<span>${text}</span></a>`,
+        `<a href="/" data-nav="${id}" data-route="${id}">${icon(id)}<span>${text}</span></a>`,
     )
     .join('');
-  app.innerHTML = `<header class="site-header"><div class="site-header-inner"><a class="wordmark" href="#overview"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></a><nav aria-label="Main">${navigation}</nav><button class="logout" data-action="logout">${icon('logout')}Sign out</button></div></header><main id="content" tabindex="-1"></main>`;
+  app.innerHTML = `<header class="site-header"><div class="site-header-inner"><a class="wordmark" href="/" data-route="overview"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></a><nav aria-label="Main">${navigation}</nav><button class="logout" data-action="logout">${icon('logout')}Sign out</button></div></header><main id="content" tabindex="-1"></main>`;
 }
 
 async function prepareScopeEditor(ticket: number) {
@@ -244,6 +268,8 @@ async function namedAction(target: HTMLElement) {
         return;
       await api('/auth/session', 'DELETE');
       notice.textContent = '';
+      currentRoute = 'overview';
+      history.replaceState({ route: currentRoute }, '', location.pathname);
       login();
       break;
     case 'refresh':
@@ -260,7 +286,7 @@ async function action(target: HTMLElement) {
   if (target.dataset.feed) {
     entryFilter.feed_id = target.dataset.feed;
     entryCursor = null;
-    location.hash = 'entries';
+    navigate('entries');
   }
   if (target.dataset.action === 'clear-feed') {
     entryFilter.feed_id = '';
@@ -317,6 +343,23 @@ async function action(target: HTMLElement) {
 }
 
 document.addEventListener('click', (event) => {
+  const navLink = (event.target as Element).closest<HTMLAnchorElement>(
+    '[data-route]',
+  );
+  if (navLink) {
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    )
+      return;
+    event.preventDefault();
+    const targetRoute = navLink.dataset.route;
+    if (isRoute(targetRoute)) navigate(targetRoute);
+    return;
+  }
   const target = (event.target as Element).closest<HTMLElement>(
     '[data-action], [data-feed], [data-requeue], [data-reprocess], [data-entry], [data-entries-next], [data-tasks-next]',
   );
@@ -335,7 +378,16 @@ skip.addEventListener('click', (event) => {
   event.preventDefault();
   app.querySelector<HTMLElement>('main')?.focus();
 });
+window.addEventListener('popstate', (event) => {
+  const next = (event.state as { route?: unknown } | null)?.route;
+  currentRoute = isRoute(next) ? next : 'overview';
+  notice.textContent = '';
+  void render();
+});
 window.addEventListener('hashchange', () => {
+  const next = location.hash.slice(1).split('?')[0];
+  if (isRoute(next)) currentRoute = next;
+  history.replaceState({ route: currentRoute }, '', location.pathname);
   notice.textContent = '';
   void render();
 });
