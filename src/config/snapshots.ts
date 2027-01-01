@@ -1,4 +1,4 @@
-import type { Config, DigestJob } from './index.js';
+import { digestPublicBaseUrl, type Config, type DigestJob } from './index.js';
 import { durationMs, languageIdentity } from '../shared/primitives.js';
 import type {
   AiExecution,
@@ -124,7 +124,7 @@ export function digestSnapshot(c: Config, job: DigestJob): DigestSnapshot {
     generation: { max_item_summary_units: job.max_item_summary_units },
     output: {
       ...job.output,
-      public_base_url: c.features.digest.public_base_url!,
+      public_base_url: digestPublicBaseUrl(c)!,
       include_feed_site_url: job.include_feed_site_url,
       entry_title_template: job.entry_title_template,
     },

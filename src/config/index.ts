@@ -223,7 +223,7 @@ export const configSchema = z
         bind_address: nonempty.prefault('0.0.0.0'),
         port: number(1, 65535).prefault(8080),
         admin_token: nullable(secret).prefault(null),
-        admin_origin: nullable(
+        public_url: nullable(
           url.refine((v) => new URL(v).pathname === '/'),
         ).prefault(null),
       })
@@ -349,7 +349,7 @@ export const configSchema = z
     if (v.ingestion.webhook.enabled && !v.ingestion.webhook.secret)
       issue(['ingestion', 'webhook', 'secret']);
     const digest = v.features.digest;
-    if (digest.enabled && digest.jobs.length && !digest.public_base_url)
+    if (digest.enabled && digest.jobs.length && !digestPublicBaseUrl(v))
       issue(['features', 'digest', 'public_base_url']);
     if (new Set(digest.jobs.map((j) => j.id)).size !== digest.jobs.length)
       issue(['features', 'digest', 'jobs']);
@@ -371,6 +371,13 @@ export const configSchema = z
   });
 export type Config = z.infer<typeof configSchema>;
 export type DigestJob = Config['features']['digest']['jobs'][number];
+
+export function digestPublicBaseUrl(config: {
+  server: { public_url: string | null };
+  features: { digest: { public_base_url: string | null } };
+}): string | null {
+  return config.features.digest.public_base_url ?? config.server.public_url;
+}
 
 export function parseConfig(yamlText = ''): Config {
   let data: unknown;
