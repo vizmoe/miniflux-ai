@@ -2,8 +2,9 @@ miniflux:
   base_url: https://miniflux.example.com
   api_key: replace-with-your-miniflux-api-key
 
-server:
-  admin_token: replace-with-a-long-random-admin-token
+# Optional: set server.admin_token to require token login for the console and /admin/* APIs.
+# server:
+#   admin_token: replace-with-a-long-random-admin-token
 
 ai:
   providers: []

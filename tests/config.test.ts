@@ -71,10 +71,12 @@ describe('configuration compatibility', () => {
     ).not.toThrow();
   });
 
-  it('supports admin bootstrap without a configured AI provider', () => {
-    expect(() =>
-      parseConfig(stringify({ ...input, ai: { providers: [] } })),
-    ).toThrow(ConfigurationError);
+  it('supports admin bootstrap without a configured AI provider or admin token', () => {
+    const tokenless = parseConfig(
+      stringify({ ...input, ai: { providers: [] } }),
+    );
+    expect(tokenless.ai.providers).toEqual([]);
+    expect(tokenless.server.admin_token).toBeNull();
     expect(
       parseConfig(
         stringify({

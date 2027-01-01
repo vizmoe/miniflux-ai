@@ -27,6 +27,7 @@ describe('configuration contract', () => {
     });
     expect(c.prompts).toEqual(DEFAULT_PROMPTS);
     const example = parseConfig(readFileSync('config.example.yaml', 'utf8'));
+    expect(example.server.admin_token).toBeNull();
     expect(example.ai.providers).toEqual([]);
     expect(example.ingestion.webhook.enabled).toBe(false);
     Object.assign(example.miniflux, {

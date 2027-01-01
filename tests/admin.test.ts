@@ -227,9 +227,73 @@ describe('live model settings', () => {
       ).statusCode,
     ).toBe(200);
     expect(f.service.modelSettings.configured).toBe(true);
-    expect(() =>
-      config('ai:\n  providers: []\nserver:\n  admin_token: null\n'),
-    ).toThrow();
+    expect(
+      config('ai:\n  providers: []\nserver:\n  admin_token: null\n').server
+        .admin_token,
+    ).toBeNull();
+  });
+  it('allows deploying and using the console without server.admin_token while keeping CSRF guards', async () => {
+    const f = await serviceFixture(
+      'ai:\n  providers: []\nserver:\n  admin_token: null\n',
+    );
+    fixtures.push(f);
+    expect((await f.app.inject('/')).statusCode).toBe(200);
+    const model = await f.app.inject('/admin/model');
+    expect(model.statusCode).toBe(200);
+    expect(model.json()).toMatchObject({
+      auth_required: false,
+      configured: false,
+      providers: [],
+    });
+    expect(
+      (
+        await f.app.inject({
+          url: '/admin/model',
+          headers: { 'sec-fetch-site': 'cross-site' },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url: '/auth/session',
+          headers: { origin },
+          payload: { token: 'anything' },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await f.app.inject({
+          method: 'DELETE',
+          url: '/auth/session',
+          headers: { origin },
+        })
+      ).statusCode,
+    ).toBe(404);
+    const update = modelUpdate(f);
+    expect(
+      (
+        await f.app.inject({
+          method: 'PUT',
+          url: '/admin/model',
+          headers: { origin: 'https://evil.test' },
+          payload: update,
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await f.app.inject({
+          method: 'PUT',
+          url: '/admin/model',
+          headers: { origin },
+          payload: update,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(f.service.modelSettings.configured).toBe(true);
   });
   it('saves YAML, redacts keys, and uses the new provider for already queued work after restart', async () => {
     const f = await setup();

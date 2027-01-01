@@ -65,6 +65,16 @@ export class AdminSessions {
     return equalSecret(value, this.service.config.server.admin_token!);
   }
   authorize(request: FastifyRequest): void {
+    if (!this.service.config.server.admin_token) {
+      if (request.headers['sec-fetch-site'] === 'cross-site')
+        throw new ApiError(403, 'origin_rejected');
+      if (
+        !['GET', 'HEAD'].includes(request.method) &&
+        request.headers.origin !== undefined
+      )
+        this.sameOrigin(request);
+      return;
+    }
     const bearer = request.headers.authorization;
     if (bearer) {
       if (!bearer.startsWith('Bearer ') || !this.validSecret(bearer.slice(7)))
@@ -83,6 +93,8 @@ export class AdminSessions {
   }
   register(app: FastifyInstance): void {
     app.post('/auth/session', { bodyLimit: 8192 }, async (request, reply) => {
+      if (!this.service.config.server.admin_token)
+        throw new ApiError(404, 'not_found');
       this.sameOrigin(request);
       const now = Date.now();
       for (const [ip, value] of this.failures)
@@ -126,6 +138,8 @@ export class AdminSessions {
         .send({ authenticated: true });
     });
     app.delete('/auth/session', async (request, reply) => {
+      if (!this.service.config.server.admin_token)
+        throw new ApiError(404, 'not_found');
       this.sameOrigin(request);
       this.store.delete(this.hash(this.token(request)));
       return reply
