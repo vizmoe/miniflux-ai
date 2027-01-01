@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { maskApiKey } from '../src/admin/model.js';
 import {
   discoverModels,
   parseModelList,
@@ -35,6 +36,21 @@ function sseResponse(
     headers: { 'content-type': 'text/event-stream; charset=utf-8', ...headers },
   });
 }
+
+describe('maskApiKey', () => {
+  it('masks configured keys while preserving leading and trailing characters safely', () => {
+    expect(maskApiKey(undefined)).toBeNull();
+    expect(maskApiKey('   ')).toBeNull();
+    expect(maskApiKey('a')).toBe('••••');
+    expect(maskApiKey('ab')).toBe('••••');
+    expect(maskApiKey('key')).toBe('k••••y');
+    expect(maskApiKey('12345')).toBe('1••••5');
+    expect(maskApiKey('ollama')).toBe('ol••••ma');
+    expect(maskApiKey('sk-123456')).toBe('sk••••56');
+    expect(maskApiKey('sk-proj-abcdef1234')).toBe('sk-p••••1234');
+    expect(maskApiKey('browser-test-only-secret')).toBe('brow••••cret');
+  });
+});
 
 describe('parseModelList', () => {
   it('parses OpenAI data lists, Ollama models lists, bare arrays, deduplicates, and sorts', () => {
@@ -310,6 +326,8 @@ describe('admin model probe routes', () => {
       await f.app.inject({ url: '/admin/model', headers: auth })
     ).json();
     expect(view.allow_insecure_http).toBe(false);
+    expect(view.providers[0].api_key_preview).toBe('test••••tial');
+    expect(JSON.stringify(view)).not.toContain(fixtureValues.ai_key);
 
     // HTTP endpoint rejected when allow_insecure_http is false.
     const httpRejected = await f.app.inject({

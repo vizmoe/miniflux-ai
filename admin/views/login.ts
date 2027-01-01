@@ -11,7 +11,7 @@ export function mountLoginView(
   document.title = 'Sign in · miniflux-ai';
   skip.textContent = 'Skip to content';
   skip.href = '#login-content';
-  app.innerHTML = `<main id="login-content" class="login-wrap" tabindex="-1"><section class="login-panel"><div class="wordmark"><span class="logo" aria-hidden="true">m<span>↗</span></span><span>miniflux<span class="light"> / ai</span></span></div><h1>Sign in</h1><form id="login-form"><label>Admin token<input name="token" type="password" required autocomplete="current-password" placeholder="Enter your token" aria-describedby="login-error" maxlength="4096" /></label><p class="form-error" role="alert" id="login-error"></p><button class="primary" type="submit">Sign in ${icon('arrow')}</button></form></section></main>`;
+  app.innerHTML = `<main id="login-content" class="login-wrap" tabindex="-1"><section class="login-panel"><div class="wordmark"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></div><h1>Sign in</h1><form id="login-form"><label>Admin token<input name="token" type="password" required autocomplete="current-password" placeholder="Enter your token" aria-describedby="login-error" maxlength="4096" /></label><p class="form-error" role="alert" id="login-error"></p><button class="primary" type="submit">Sign in ${icon('arrow')}</button></form></section></main>`;
   app
     .querySelector<HTMLFormElement>('form')!
     .addEventListener('submit', (event) => {

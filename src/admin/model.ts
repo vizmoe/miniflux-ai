@@ -51,6 +51,15 @@ const testSchema = probeBaseSchema
   })
   .strict();
 
+export function maskApiKey(value: string | undefined): string | null {
+  const key = value?.trim() ?? '';
+  if (!key) return null;
+  if (key.length <= 2) return '••••';
+  if (key.length <= 5) return `${key.slice(0, 1)}••••${key.slice(-1)}`;
+  if (key.length <= 9) return `${key.slice(0, 2)}••••${key.slice(-2)}`;
+  return `${key.slice(0, 4)}••••${key.slice(-4)}`;
+}
+
 const restartSettings = (c: Config) =>
   canonicalJson({
     ...c,
@@ -104,6 +113,7 @@ export class ModelSettings {
       providers: config.ai.providers.map(({ api_key, ...p }) => ({
         ...p,
         api_key_configured: Boolean(api_key),
+        api_key_preview: maskApiKey(api_key),
         health: health.find((h) => h.id === p.id) ?? {
           id: p.id,
           state: p.enabled ? ('healthy' as const) : ('disabled' as const),
