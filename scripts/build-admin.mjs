@@ -26,6 +26,6 @@ for (const file of ['app.js', 'app.css']) {
   const version = createHash('sha256')
     .update(await readFile(new URL(file, output)))
     .digest('hex');
-  html = html.replaceAll(`/console/${file}`, `/console/${file}?v=${version}`);
+  html = html.replaceAll(`/${file}`, `/${file}?v=${version}`);
 }
 await writeFile(new URL('index.html', output), html);

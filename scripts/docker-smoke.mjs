@@ -51,7 +51,7 @@ try {
     assert.ok(healthy, 'application did not become healthy');
     assert.equal((await fetch('http://127.0.0.1:8080/readyz')).status, 503);
     assert.equal((await fetch('http://127.0.0.1:8080/admin/config')).status, 401);
-    for (const path of ['/console/','/console/app.js','/console/app.css']) assert.equal((await fetch('http://127.0.0.1:8080'+path)).status, 200);
+    for (const path of ['/','/app.js','/app.css']) assert.equal((await fetch('http://127.0.0.1:8080'+path)).status, 200);
     const config=parse(await readFile('/app/config/config.yaml','utf8'));
     const login=await fetch('http://127.0.0.1:8080/auth/session',{method:'POST',headers:{origin:'http://127.0.0.1:8080','content-type':'application/json'},body:JSON.stringify({token:config.server.admin_token})});
     assert.equal(login.status, 201);

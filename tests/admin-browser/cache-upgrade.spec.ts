@@ -18,13 +18,13 @@ test('normal navigation loads a new deployment despite cached old assets', async
   // disables that cache and would hide the production failure.
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
-    if (url.pathname === '/console/') {
+    if (url.pathname === '/') {
       response.writeHead(200, {
         'Content-Type': 'text/html',
         'Cache-Control': 'no-store',
       });
       response.end(deployed ? html : legacyHtml);
-    } else if (['/console/app.js', '/console/app.css'].includes(url.pathname)) {
+    } else if (['/app.js', '/app.css'].includes(url.pathname)) {
       assetRequests.push(request.url!);
       const isScript = url.pathname.endsWith('.js');
       response.writeHead(200, {
@@ -47,17 +47,17 @@ test('normal navigation loads a new deployment despite cached old assets', async
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.goto(`${origin}/console/`);
+    await page.goto(`${origin}/`);
     await expect(
       page.getByRole('heading', { name: 'Old console' }),
     ).toBeVisible();
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
     const cached = [...assetRequests].sort();
-    expect(cached).toEqual(['/console/app.css', '/console/app.js']);
+    expect(cached).toEqual(['/app.css', '/app.js']);
 
     deployed = true;
     await page.goto('about:blank');
-    await page.goto(`${origin}/console/`);
+    await page.goto(`${origin}/`);
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     expect(assetRequests).toHaveLength(4);

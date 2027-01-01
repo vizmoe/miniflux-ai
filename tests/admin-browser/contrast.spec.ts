@@ -153,7 +153,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
-    await page.goto('/console/');
+    await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(
@@ -167,19 +167,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByLabel('Admin token').fill('test-admin-credential');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-    for (const route of [
-      'overview',
-      'model',
-      'scopes',
-      'entries',
-      'tasks',
-      'system',
+    for (const label of [
+      'Overview',
+      'Models',
+      'Processing rules',
+      'Entries',
+      'Tasks',
+      'System',
     ]) {
-      await page.goto('/console/#' + route);
+      await page.getByRole('link', { name: label, exact: true }).click();
+      await expect(page).toHaveURL('http://127.0.0.1:4199/');
       await expect(page.locator('.page-heading')).toBeVisible();
       await checkContrast(page);
     }
-    await page.goto('/console/#model');
+    await page.getByRole('link', { name: 'Models', exact: true }).click();
     const firstCard = page.locator('[data-provider]').first();
     await firstCard
       .getByRole('button', { name: 'Test connection', exact: true })
@@ -193,7 +194,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       firstCard.locator('[data-combobox-popover]').getByRole('option').first(),
     ).toBeVisible();
     await checkContrast(page);
-    await page.goto('/console/#entries');
+    await page.getByRole('link', { name: 'Entries', exact: true }).click();
     await page
       .getByRole('button', { name: 'View entry 6', exact: true })
       .click();

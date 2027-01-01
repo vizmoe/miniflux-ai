@@ -3,11 +3,10 @@ import type { FastifyInstance } from 'fastify';
 
 /** Fixed routes only: no user-controlled filesystem path or SPA catch-all. */
 export function registerConsole(app: FastifyInstance): void {
-  app.get('/console', async (_request, reply) => reply.redirect('/console/'));
   for (const [route, file, type] of [
-    ['/console/', 'index.html', 'text/html; charset=utf-8'],
-    ['/console/app.js', 'app.js', 'text/javascript; charset=utf-8'],
-    ['/console/app.css', 'app.css', 'text/css; charset=utf-8'],
+    ['/', 'index.html', 'text/html; charset=utf-8'],
+    ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+    ['/app.css', 'app.css', 'text/css; charset=utf-8'],
   ])
     app.get(route!, async (_request, reply) => {
       reply

@@ -31,7 +31,7 @@ A companion service for one Miniflux account. It translates articles, generates 
    docker compose logs -f miniflux-ai
    ```
 
-5. Open <http://localhost:8080/console/> and sign in with the admin token. Under **Models**, enter a provider ID, a Chat Completions API base URL, an API key and a model ID. A base URL normally ends in `/v1`; do not append `/chat/completions`.
+5. Open <http://localhost:8080/> and sign in with the admin token. Under **Models**, enter a provider ID, a Chat Completions API base URL, an API key and a model ID. A base URL normally ends in `/v1`; do not append `/chat/completions`.
 
 The example starts in provider setup mode. `/healthz` succeeds when the HTTP server is running; `/readyz` remains unavailable until the model, Miniflux account binding and ingestion bootstrap are ready. Saving a provider does not make a test model call.
 

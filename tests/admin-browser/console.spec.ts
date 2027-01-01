@@ -7,7 +7,8 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('/console/');
+  await page.goto('/');
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page).toHaveTitle('Sign in · miniflux-ai');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -66,6 +67,7 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
     })),
   ).toEqual({ local: 0, session: 0, cookie: '' });
   await page.getByRole('link', { name: 'Models', exact: true }).click();
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(page.getByLabel('Timeout (s)')).toHaveCount(0);
   await page.getByLabel('Model').fill('browser-tested-model');
   await page.getByLabel('API Key').fill('browser-test-only-secret');
@@ -136,6 +138,7 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
     fullPage: true,
   });
   await page.getByRole('link', { name: 'Entries', exact: true }).click();
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(
     page.getByRole('heading', { name: 'Entries', exact: true }),
   ).toBeVisible();
@@ -166,6 +169,7 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
   });
   await page.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('link', { name: 'Tasks', exact: true }).click();
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await page
     .getByRole('combobox', { name: 'Status', exact: true })
     .selectOption('dead');
@@ -187,6 +191,7 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
     .click();
   await expect(page.locator('#notice')).toContainText('Task queued.');
   await page.getByRole('link', { name: 'System', exact: true }).click();
+  await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(
     page.getByRole('heading', { name: 'System', exact: true }),
   ).toBeVisible();

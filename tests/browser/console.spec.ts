@@ -6,7 +6,7 @@ test('authenticates, saves model and scope settings, and signs out', async ({
 }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/console/');
+  await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await page.getByLabel('Admin token').fill(adminToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -18,6 +18,7 @@ test('authenticates, saves model and scope settings, and signs out', async ({
     fullPage: true,
   });
   await page.getByRole('link', { name: 'Models', exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
   await page.getByLabel('Priority', { exact: true }).fill('7');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
@@ -32,6 +33,7 @@ test('authenticates, saves model and scope settings, and signs out', async ({
   await page
     .getByRole('link', { name: 'Processing rules', exact: true })
     .click();
+  await expect(page).toHaveURL(/\/$/);
   await page.locator('input[name=fallback_action][value=deny]').check();
   await page
     .getByRole('button', { name: 'Edit allowlist', exact: true })
