@@ -10,7 +10,7 @@ export interface AdminSessionContext {
   config: {
     server: {
       admin_token: string | null;
-      admin_origin: string | null;
+      public_url: string | null;
     };
   };
   db: Database;
@@ -41,11 +41,18 @@ export class AdminSessions {
       .update(token)
       .digest('hex');
   }
+  private forwardedProto(request: FastifyRequest): string {
+    const header = request.headers['x-forwarded-proto'];
+    const raw = Array.isArray(header) ? header.join(',') : header;
+    const proto = raw?.split(',')[0]?.trim().toLowerCase();
+    return proto === 'http' || proto === 'https' ? proto : request.protocol;
+  }
   private origin(request: FastifyRequest): string {
-    return new URL(
-      this.service.config.server.admin_origin ??
-        `${request.protocol}://${request.headers.host}`,
-    ).origin;
+    if (this.service.config.server.public_url)
+      return new URL(this.service.config.server.public_url).origin;
+    const host = request.headers.host;
+    if (!host) throw new Error('missing_host');
+    return new URL(`${this.forwardedProto(request)}://${host}`).origin;
   }
   sameOrigin(request: FastifyRequest): void {
     let valid = false;

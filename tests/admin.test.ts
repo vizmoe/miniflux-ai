@@ -63,13 +63,31 @@ describe('browser administrator access', () => {
     });
     expect(invalid.statusCode).toBe(401);
   });
-  it('expires sessions, invalidates them on token rotation and sets Secure behind a configured HTTPS origin', async () => {
+  it('expires sessions, invalidates them on token rotation and sets Secure behind a configured HTTPS public_url', async () => {
     const f = await setup();
-    f.service.config.server.admin_origin = 'https://console.test';
+    f.service.config.server.public_url = 'https://console.test';
+    expect(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url: '/auth/session',
+          headers: {
+            host: 'other.test',
+            'x-forwarded-proto': 'http',
+            origin: 'http://other.test',
+          },
+          payload: { token: fixtureValues.admin_token },
+        })
+      ).statusCode,
+    ).toBe(403);
     const login = await f.app.inject({
       method: 'POST',
       url: '/auth/session',
-      headers: { origin: 'https://console.test' },
+      headers: {
+        host: 'other.test',
+        'x-forwarded-proto': 'http',
+        origin: 'https://console.test',
+      },
       payload: { token: fixtureValues.admin_token },
     });
     expect(login.statusCode).toBe(201);
@@ -86,6 +104,73 @@ describe('browser administrator access', () => {
       (await f.app.inject({ url: '/admin/model', headers: { cookie } }))
         .statusCode,
     ).toBe(401);
+  });
+  it('recognizes X-Forwarded-Proto behind an HTTPS reverse proxy without server.public_url', async () => {
+    const f = await setup();
+    const proxyHost = 'miniflux-ai.viz.moe';
+    const proxyOrigin = `https://${proxyHost}`;
+    for (const headers of [
+      {
+        host: proxyHost,
+        'x-forwarded-proto': 'https',
+        origin: `http://${proxyHost}`,
+      },
+      {
+        host: proxyHost,
+        'x-forwarded-proto': 'javascript',
+        origin: proxyOrigin,
+      },
+      {
+        host: proxyHost,
+        'x-forwarded-proto': 'https',
+        origin: 'https://evil.test',
+      },
+      {
+        host: proxyHost,
+        'x-forwarded-proto': 'https',
+        origin: proxyOrigin,
+        'sec-fetch-site': 'cross-site',
+      },
+    ]) {
+      expect(
+        (
+          await f.app.inject({
+            method: 'POST',
+            url: '/auth/session',
+            headers,
+            payload: { token: fixtureValues.admin_token },
+          })
+        ).statusCode,
+      ).toBe(403);
+    }
+    const login = await f.app.inject({
+      method: 'POST',
+      url: '/auth/session',
+      headers: {
+        host: proxyHost,
+        'x-forwarded-proto': 'HTTPS, http',
+        origin: proxyOrigin,
+      },
+      payload: { token: fixtureValues.admin_token },
+    });
+    expect(login.statusCode).toBe(201);
+    expect(login.headers['set-cookie']).toContain('; Secure');
+    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+    expect(
+      (
+        await f.app.inject({
+          method: 'PUT',
+          url: '/admin/model',
+          headers: {
+            cookie,
+            host: proxyHost,
+            'x-forwarded-proto': 'https',
+            origin: proxyOrigin,
+          },
+          payload: modelUpdate(f),
+        })
+      ).statusCode,
+    ).toBe(200);
   });
   it('exchanges a token for an opaque session, rejects CSRF and revokes logout', async () => {
     const f = await setup();
@@ -273,23 +358,52 @@ describe('live model settings', () => {
       ).statusCode,
     ).toBe(404);
     const update = modelUpdate(f);
+    for (const headers of [
+      { origin: 'https://evil.test' },
+      {
+        host: 'miniflux-ai.viz.moe',
+        'x-forwarded-proto': 'https',
+        origin: 'http://miniflux-ai.viz.moe',
+      },
+      {
+        host: 'miniflux-ai.viz.moe',
+        'x-forwarded-proto': 'https',
+        origin: 'https://miniflux-ai.viz.moe',
+        'sec-fetch-site': 'cross-site',
+      },
+    ]) {
+      expect(
+        (
+          await f.app.inject({
+            method: 'PUT',
+            url: '/admin/model',
+            headers,
+            payload: update,
+          })
+        ).statusCode,
+      ).toBe(403);
+    }
     expect(
       (
         await f.app.inject({
           method: 'PUT',
           url: '/admin/model',
-          headers: { origin: 'https://evil.test' },
+          headers: {
+            host: 'miniflux-ai.viz.moe',
+            'x-forwarded-proto': 'https',
+            origin: 'https://miniflux-ai.viz.moe',
+          },
           payload: update,
         })
       ).statusCode,
-    ).toBe(403);
+    ).toBe(200);
     expect(
       (
         await f.app.inject({
           method: 'PUT',
           url: '/admin/model',
           headers: { origin },
-          payload: update,
+          payload: modelUpdate(f),
         })
       ).statusCode,
     ).toBe(200);

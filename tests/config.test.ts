@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 import {
   ConfigurationError,
+  digestPublicBaseUrl,
   parseConfig,
   redactConfig,
 } from '../src/config/index.js';
@@ -88,7 +89,7 @@ describe('configuration compatibility', () => {
     ).toEqual([]);
   });
 
-  it('validates digest schedules and required public URLs', () => {
+  it('validates digest schedules, server.public_url and digest URL fallback', () => {
     const job = {
       id: 'daily',
       cron: '0 8 * * *',
@@ -96,16 +97,47 @@ describe('configuration compatibility', () => {
     };
     expect(() =>
       parseConfig(
+        stringify({
+          ...input,
+          server: { admin_origin: 'https://ai.example.test' },
+        }),
+      ),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseConfig(
+        stringify({
+          ...input,
+          server: { public_url: 'https://ai.example.test/subpath' },
+        }),
+      ),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseConfig(
         stringify({ ...input, features: { digest: { jobs: [job] } } }),
       ),
     ).toThrow(ConfigurationError);
+    const fromServer = parseConfig(
+      stringify({
+        ...input,
+        server: { public_url: 'https://ai.example.test/' },
+        features: { digest: { jobs: [job] } },
+      }),
+    );
+    expect(fromServer.server.public_url).toBe('https://ai.example.test');
+    expect(fromServer.features.digest.public_base_url).toBeNull();
+    expect(digestPublicBaseUrl(fromServer)).toBe('https://ai.example.test');
     const digest = {
       public_base_url: 'https://digest.example.test',
       jobs: [job],
     };
-    expect(() =>
-      parseConfig(stringify({ ...input, features: { digest } })),
-    ).not.toThrow();
+    const overridden = parseConfig(
+      stringify({
+        ...input,
+        server: { public_url: 'https://ai.example.test' },
+        features: { digest },
+      }),
+    );
+    expect(digestPublicBaseUrl(overridden)).toBe('https://digest.example.test');
     expect(() =>
       parseConfig(
         stringify({

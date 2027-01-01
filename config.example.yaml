@@ -3,8 +3,10 @@ miniflux:
   api_key: replace-with-your-miniflux-api-key
 
 # Optional: set server.admin_token to require token login for the console and /admin/* APIs.
+# Optional: set server.public_url to pin the public origin or share a base URL with digests.
 # server:
 #   admin_token: replace-with-a-long-random-admin-token
+#   public_url: https://ai.example.com
 
 ai:
   providers: []

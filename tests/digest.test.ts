@@ -608,4 +608,27 @@ describe('Digest repository recovery invariants', () => {
       disabled.digest.select('daily', end + 86400000, 'manual'),
     ).rejects.toThrow('feature_disabled');
   });
+  it('falls back to server.public_url for digest feeds and permalinks when features.digest.public_base_url is unset', async () => {
+    const f = await serviceFixture(
+      `server:\n  public_url: https://public.test/\n${yaml().replace('    public_base_url: https://digest.test\n', '')}`,
+    );
+    closers.push(() => f.close());
+    await f.prepare();
+    f.upstream.entries.set(1, entry());
+    await f.service.ingest.poll();
+    const selected = await f.service.digest.select('daily', end, 'manual');
+    await f.service.digest.reconcile();
+    await f.service.digest.activate();
+    await f.drain();
+    const feedRecord = f.service.digestRepository.feed('daily', 'all')!;
+    expect(feedRecord.feed_url).toBe(
+      'https://public.test/digest/feeds/daily.xml',
+    );
+    const run = f.service.digestRepository.runs(selected.window.id)[0]!;
+    expect(run.state).toBe('imported');
+    const imported = f.upstream.entries.get(
+      [...f.upstream.imports.values()][0]!,
+    )!;
+    expect(imported.url).toBe('https://public.test/digest/daily/2026-09-04');
+  });
 });

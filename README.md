@@ -44,7 +44,7 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-`MINIFLUX_AI_IMAGE`, `MINIFLUX_AI_BIND` and `MINIFLUX_AI_PORT` configure Compose, not application settings. The Compose file binds to host loopback by default. For remote use, route the service through your HTTPS reverse proxy and set `server.admin_origin` to its public origin, for example `https://ai.example.com`. This also selects secure session cookies and the expected origin for browser writes.
+`MINIFLUX_AI_IMAGE`, `MINIFLUX_AI_BIND` and `MINIFLUX_AI_PORT` configure Compose, not application settings. The Compose file binds to host loopback by default. For remote use, route the service through your HTTPS reverse proxy (such as Cloudflare Access/Tunnel, Nginx, or Caddy); the server automatically reads `X-Forwarded-Proto` with `Host` to select `Secure` session cookies and verify browser write origins without extra configuration. Set `server.public_url` (for example `https://ai.example.com`) only if you want to pin the public origin explicitly or share it as the default base URL for digests.
 
 ## Configure processing
 
@@ -111,7 +111,7 @@ features:
           destination_category_id: 1
 ```
 
-Schedules use UTC and digest schedules select one time per matching day. Choose a real destination category from your Miniflux account. The public base URL must be reachable by Miniflux. The service provisions an Atom feed at `/digest/feeds/daily.xml` and imports generated digest entries directly through the Miniflux entry-import API. It exposes digest permalink pages under `/digest/daily/<date>`. These feed and permalink routes are public.
+Schedules use UTC and digest schedules select one time per matching day. Choose a real destination category from your Miniflux account. The public base URL (`features.digest.public_base_url`, or `server.public_url` as a fallback) must be reachable by Miniflux. The service provisions an Atom feed at `/digest/feeds/daily.xml` and imports generated digest entries directly through the Miniflux entry-import API. It exposes digest permalink pages under `/digest/daily/<date>`. These feed and permalink routes are public.
 
 To reuse an existing feed, set `output.existing_feed_id`; its feed URL must match the service's expected URL. Category partitioning is also supported through `output.partition_by: category` and category-aware templates; see the schema for the required placeholders. A manual run uses `POST /admin/digests/run` with `{"job_id":"daily"}` and an optional `window_end`.
 
