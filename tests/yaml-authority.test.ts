@@ -13,6 +13,7 @@ describe('YAML configuration authority', () => {
     ]);
     expect(config.ai.failover).toEqual({
       cooldown: '5m',
+      max_cooldown: '1h',
       failure_threshold: 2,
     });
     const view = JSON.stringify(redactConfig(config));

@@ -88,18 +88,15 @@ test('browser session, persistent settings, overview operations and mobile layou
   await page.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
 
-  // Retry failed task directly from Overview.
+  // Retry failed tasks directly from Overview using Retry all.
   page.once('dialog', async (dialog) => {
     expect(dialog.message()).toBe(
-      'Retry this task? This may call a model or write to Miniflux.',
+      'Retry this failed task? This may call a model or write to Miniflux.',
     );
     await dialog.accept();
   });
-  await page
-    .getByRole('button', { name: 'Retry', exact: true })
-    .first()
-    .click();
-  await expect(page.locator('#notice')).toContainText('Task queued.');
+  await page.getByRole('button', { name: 'Retry all', exact: true }).click();
+  await expect(page.locator('#notice')).toContainText('1 task queued.');
 
   // Configure models, providers, and collapsible Failover settings.
   await page.getByRole('link', { name: 'Models', exact: true }).click();
@@ -125,7 +122,8 @@ test('browser session, persistent settings, overview operations and mobile layou
   await backup.getByLabel('API Key').fill('browser-backup-secret');
   await page.locator('.failover-disclosure > summary').click();
   await page.getByLabel('Failure threshold').fill('1');
-  await page.getByLabel('Cooldown').fill('2m');
+  await page.getByLabel('Initial cooldown').fill('2m');
+  await page.getByLabel('Max cooldown').fill('30m');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('#notice')).toContainText('Settings saved.');
   await page.reload();
@@ -136,11 +134,12 @@ test('browser session, persistent settings, overview operations and mobile layou
     'brow••••cret',
   );
   await expect(page.locator('.failover-disclosure > summary')).toContainText(
-    '1 failure · 2m cooldown',
+    '1 failure · 2m → 30m cooldown',
   );
   await page.locator('.failover-disclosure > summary').click();
   await expect(page.getByLabel('Failure threshold')).toHaveValue('1');
-  await expect(page.getByLabel('Cooldown')).toHaveValue('2m');
+  await expect(page.getByLabel('Initial cooldown')).toHaveValue('2m');
+  await expect(page.getByLabel('Max cooldown')).toHaveValue('30m');
   expect(await page.content()).not.toContain('browser-backup-secret');
 
   // A second browser editor commits first; this page must not overwrite it.
@@ -175,7 +174,7 @@ test('browser session, persistent settings, overview operations and mobile layou
   );
   await page.reload();
   await expect(page.locator('.failover-disclosure > summary')).toContainText(
-    '1 failure · 3m cooldown',
+    '1 failure · 3m → 30m cooldown',
   );
   await page.screenshot({
     path: 'artifacts/admin-browser/model-desktop.png',

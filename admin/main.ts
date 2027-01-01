@@ -177,7 +177,9 @@ async function render() {
         api<Model>('/admin/model'),
         api<Status>('/admin/status'),
         api<EntryList>(`/admin/entries?${entryQuery()}`),
-        api<{ tasks: Task[] }>('/admin/tasks?state=dead&limit=10'),
+        api<{ tasks: Task[] }>(
+          '/admin/tasks?state=dead&actionable=true&limit=20',
+        ),
       ]);
       html = renderOverview({
         stats,
@@ -264,6 +266,25 @@ async function namedAction(target: HTMLElement) {
       entryCursor = null;
       await render();
       break;
+    case 'requeue-all': {
+      const count = Number(target.dataset.count ?? 0);
+      const message =
+        count === 1
+          ? 'Retry this failed task? This may call a model or write to Miniflux.'
+          : `Retry all ${count} failed tasks? This may call a model or write to Miniflux.`;
+      if (!confirm(message)) return;
+      const result = await api<{ requeued: number }>(
+        '/admin/tasks/requeue-failed',
+        'POST',
+      );
+      flash(
+        result.requeued === 1
+          ? '1 task queued.'
+          : `${result.requeued} tasks queued.`,
+      );
+      await render();
+      break;
+    }
     case 'logout':
       if (
         scopeEditor?.hasUnsaved() &&

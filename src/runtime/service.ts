@@ -18,6 +18,12 @@ import { Queue } from '../queue/index.js';
 import { Renderer } from '../render/index.js';
 import { Scheduler } from '../scheduler/index.js';
 import { EntryLock } from '../shared/concurrency.js';
+import {
+  AI_AUTO_REQUEUE_BATCH_LIMIT,
+  AI_AUTO_REQUEUE_WINDOW_MS,
+  AI_CONFIG_RECOVERY_ERROR_CODES,
+  AI_OUTAGE_ERROR_CODES,
+} from '../shared/constants.js';
 import type { FeatureKind } from '../shared/contracts/index.js';
 import { safeWorkError } from '../shared/errors.js';
 import type { Fetch } from '../shared/http.js';
@@ -81,6 +87,26 @@ export async function createService(
     },
     options.now,
   );
+  const recoverAiOutageTasks = (errorCodes: readonly string[]) => {
+    if (stopped) return;
+    try {
+      const now = (options.now ?? Date.now)();
+      const requeued = repository.requeueActionable({
+        type: 'generate_artifacts',
+        errorCodes,
+        sinceMs: now - AI_AUTO_REQUEUE_WINDOW_MS,
+        limit: AI_AUTO_REQUEUE_BATCH_LIMIT,
+      });
+      if (requeued.length) {
+        logger.log('info', 'ai_recovery_requeued', {
+          requeued_count: requeued.length,
+        });
+      }
+    } catch {
+      logger.log('error', 'operation_failed', { operation: 'recovery' });
+    }
+  };
+
   const proxyBaseUrls = [config.miniflux.web_url, config.miniflux.base_url];
   const source = new MinifluxSourceReader(repository, client, proxyBaseUrls);
   const ai = new AiClient(
@@ -93,12 +119,15 @@ export async function createService(
     options.fetch,
     (...args) => metrics.ai(...args),
     options.now,
+    () => recoverAiOutageTasks(AI_OUTAGE_ERROR_CODES),
   );
   const modelSettings = new ModelSettings(
     configuration,
     config,
     () => ai.health(),
     () => {
+      if (modelSettings.configured)
+        recoverAiOutageTasks(AI_CONFIG_RECOVERY_ERROR_CODES);
       if (started) {
         scheduler.recovered();
         queue.wake();

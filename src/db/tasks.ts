@@ -4,13 +4,11 @@ import { FOREGROUND_RESERVED_SLOTS, TASK_STATES } from '../shared/constants.js';
 import {
   backfillProgressSchema,
   digestPayloadSchema,
-  digestStatsSchema,
   generatePayloadSchema,
   lastErrorSchema,
   retryPolicyOf,
   taskSchemas,
   type BackfillProgress,
-  type DigestStats,
   type FeatureKind,
   type GeneratePayload,
   type LastError,
@@ -20,7 +18,6 @@ import {
 } from '../shared/contracts/index.js';
 import { LeaseLost, WorkError } from '../shared/errors.js';
 import { canonicalJson } from '../shared/primitives.js';
-import { mergeDigestStats } from '../shared/stats.js';
 import type { ArtifactStore } from './artifacts.js';
 import type { Database } from './database.js';
 import type { RepositoryObserver } from './observer.js';
@@ -177,11 +174,12 @@ export class TaskStore {
   }
 
   nextDelayedRunAfter(now = this.now()): number | null {
-    const row = this.db.get<{ next: number | null }>(
-      "SELECT min(run_after) AS next FROM tasks WHERE state='pending' AND run_after > ?",
-      now,
+    return (
+      this.db.get<{ next: number | null }>(
+        "SELECT min(run_after) AS next FROM tasks WHERE state='pending' AND run_after > ?",
+        now,
+      )?.next ?? null
     );
-    return row?.next ?? null;
   }
 
   private hasDuePending(now: number): boolean {
@@ -351,36 +349,33 @@ export class TaskStore {
     this.db.afterCommit(() => this.observe().task(task.type, 'dead', 0));
   }
 
-  settle(
-    task: Task,
-    outcome: 'done' | WorkError,
-    digestDelta?: DigestStats,
-  ): void {
+  settle(task: Task, outcome: 'done' | WorkError): void {
     this.db.transaction(() => {
       this.assertOwner(task);
-      if (digestDelta)
-        this.addDigestStats(
-          digestPayloadSchema.parse(task.payload).digest_run_id,
-          digestDelta,
-        );
+      const deferred =
+        outcome !== 'done' &&
+        outcome.detail.code === 'ai_providers_unavailable';
+      const nextAttempts = deferred
+        ? Math.max(0, task.attempts - 1)
+        : task.attempts;
+      const policy = retryPolicyOf(task.payload);
       const terminal =
         outcome === 'done' ||
-        !outcome.detail.retryable ||
-        task.attempts >= retryPolicyOf(task.payload).max_attempts;
-      let state = terminal ? 'dead' : 'pending';
-      if (outcome === 'done') state = 'done';
-      const after =
+        (!deferred &&
+          (!outcome.detail.retryable || task.attempts >= policy.max_attempts));
+      const state = outcome === 'done' ? 'done' : terminal ? 'dead' : 'pending';
+      const delay =
         outcome === 'done'
-          ? this.now()
-          : this.now() +
-            Math.max(
-              backoff(retryPolicyOf(task.payload), task.attempts),
+          ? 0
+          : Math.max(
+              deferred ? 1000 : backoff(policy, nextAttempts),
               outcome.retryAfterMs,
             );
       this.db.run(
-        'UPDATE tasks SET state=?,run_after=?,lease_owner=NULL,lease_expires_at=NULL,last_error=?,updated_at=? WHERE id=? AND lease_owner=?',
+        'UPDATE tasks SET state=?,attempts=?,run_after=?,lease_owner=NULL,lease_expires_at=NULL,last_error=?,updated_at=? WHERE id=? AND lease_owner=?',
         state,
-        Math.ceil(after),
+        nextAttempts,
+        Math.ceil(this.now() + delay),
         outcome === 'done' ? null : canonicalJson(outcome.detail),
         this.now(),
         task.id,
@@ -423,24 +418,6 @@ export class TaskStore {
       'UPDATE tasks SET last_error=? WHERE id=?',
       canonicalJson(detail),
       taskId,
-    );
-  }
-
-  addDigestStats(runId: number, delta: DigestStats): void {
-    digestStatsSchema.parse(delta);
-    const row = this.db.get<{ ai_stats: string }>(
-      'SELECT ai_stats FROM digest_runs WHERE id=?',
-      runId,
-    );
-    if (!row) throw new Error('digest_run_not_found');
-    const total = mergeDigestStats(
-      digestStatsSchema.parse(JSON.parse(row.ai_stats)),
-      delta,
-    );
-    this.db.run(
-      'UPDATE digest_runs SET ai_stats=? WHERE id=?',
-      canonicalJson(digestStatsSchema.parse(total)),
-      runId,
     );
   }
 }

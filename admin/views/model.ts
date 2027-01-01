@@ -54,8 +54,12 @@ export function renderModelView(m: Model): string {
   const statusBadge = `<span class="badge ${m.configured ? 'success' : 'waiting'}">${m.configured ? 'Configured' : 'Not configured'}</span>`;
   const failureUnit =
     m.failover.failure_threshold === 1 ? 'failure' : 'failures';
-  const failoverSummary = `${m.failover.failure_threshold} ${failureUnit} · ${esc(m.failover.cooldown)} cooldown`;
-  return `${heading('Models', statusBadge)}<form id="model-form"><div id="provider-list">${m.providers.length ? m.providers.map((p) => providerCard(p, m.allow_insecure_http)).join('') : providerCard(undefined, m.allow_insecure_http)}</div><details class="disclosure failover-disclosure"><summary><span>Failover</span><span class="disclosure-meta"><span class="small mono">${failoverSummary}</span>${icon('chevron')}</span></summary><div class="disclosure-body provider-row-pair"><label>Failure threshold<input name="failure_threshold" type="number" required min="1" max="100" step="1" value="${m.failover.failure_threshold}" /></label><label>Cooldown<input name="cooldown" required pattern="[1-9][0-9]*[smhd]" value="${esc(m.failover.cooldown)}" placeholder="5m" /></label></div></details>${m.restart_required ? '<div class="restart-banner">Restart required to apply non-model configuration changes.</div>' : ''}<div class="models-footer"><button type="button" data-action="add-provider">${icon('plus')}Add provider</button><button class="primary" type="submit">Save ${icon('arrow')}</button></div></form>`;
+  const cooldownRange =
+    m.failover.max_cooldown === m.failover.cooldown
+      ? esc(m.failover.cooldown)
+      : `${esc(m.failover.cooldown)} → ${esc(m.failover.max_cooldown)}`;
+  const failoverSummary = `${m.failover.failure_threshold} ${failureUnit} · ${cooldownRange} cooldown`;
+  return `${heading('Models', statusBadge)}<form id="model-form"><div id="provider-list">${m.providers.length ? m.providers.map((p) => providerCard(p, m.allow_insecure_http)).join('') : providerCard(undefined, m.allow_insecure_http)}</div><details class="disclosure failover-disclosure"><summary><span>Failover</span><span class="disclosure-meta"><span class="small mono">${failoverSummary}</span>${icon('chevron')}</span></summary><div class="disclosure-body provider-row-triple"><label>Failure threshold<input name="failure_threshold" type="number" required min="1" max="100" step="1" value="${m.failover.failure_threshold}" /></label><label>Initial cooldown<input name="cooldown" required pattern="[1-9][0-9]*[smhd]" value="${esc(m.failover.cooldown)}" placeholder="5m" /></label><label>Max cooldown<input name="max_cooldown" required pattern="[1-9][0-9]*[smhd]" value="${esc(m.failover.max_cooldown)}" placeholder="1h" /></label></div></details>${m.restart_required ? '<div class="restart-banner">Restart required to apply non-model configuration changes.</div>' : ''}<div class="models-footer"><button type="button" data-action="add-provider">${icon('plus')}Add provider</button><button class="primary" type="submit">Save ${icon('arrow')}</button></div></form>`;
 }
 
 export function readModelForm(
@@ -67,6 +71,7 @@ export function readModelForm(
     revision,
     failover: {
       cooldown: formText(values, 'cooldown'),
+      max_cooldown: formText(values, 'max_cooldown'),
       failure_threshold: Number(values.get('failure_threshold')),
     },
     providers: [...form.querySelectorAll<HTMLElement>('[data-provider]')].map(

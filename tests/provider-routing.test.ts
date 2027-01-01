@@ -453,11 +453,58 @@ it.each(['failure', 'cancellation'] as const)(
       expect(requests).toBe(3);
     } else {
       settle(new Response('{}', { status: 503 }));
-      expect(await probe).toMatchObject({ retryAfterMs: 300000 });
-      expect(await follower).toMatchObject({ retryAfterMs: 300000 });
+      expect(await probe).toMatchObject({ retryAfterMs: 600000 });
+      expect(await follower).toMatchObject({ retryAfterMs: 600000 });
       expect(client.health()[0]!.state).toBe('cooling');
       expect(requests).toBe(2);
     }
     expect(stats).toEqual([]);
   },
 );
+
+it('doubles provider cooldown like fail2ban up to max_cooldown, resets on recovery, and notifies onRecovered', async () => {
+  let now = 0,
+    failing = true,
+    recoveredCount = 0;
+  const routes = {
+    max_concurrent_requests: 4,
+    failover: { cooldown: '5m', max_cooldown: '15m', failure_threshold: 2 },
+    providers: [settings().providers[0]!],
+  };
+  const client = new AiClient(
+    4,
+    () => routes,
+    async () => (failing ? new Response('{}', { status: 503 }) : completion()),
+    undefined,
+    () => now,
+    () => {
+      recoveredCount++;
+    },
+  );
+  // First two failures trigger initial 5m cooldown.
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 0 });
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 300_000 });
+  // Failed probe #1 doubles cooldown to 10m.
+  now += 300_000;
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 600_000 });
+  // Failed probe #2 caps at max_cooldown (15m instead of 20m).
+  now += 600_000;
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 900_000 });
+  // Failed probe #3 stays capped at 15m.
+  now += 900_000;
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 900_000 });
+  expect(recoveredCount).toBe(0);
+
+  // Recovery probe succeeds: resets backoff and invokes onRecovered once.
+  now += 900_000;
+  failing = false;
+  await expect(call(client)).resolves.toEqual(result);
+  expect(recoveredCount).toBe(1);
+  // Subsequent healthy calls do not re-fire onRecovered.
+  await expect(call(client)).resolves.toEqual(result);
+  expect(recoveredCount).toBe(1);
+  // A fresh outage starts back at the initial 5m cooldown.
+  failing = true;
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 0 });
+  await expect(call(client)).rejects.toMatchObject({ retryAfterMs: 300_000 });
+});

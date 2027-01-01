@@ -1,4 +1,5 @@
 import {
+  digestPayloadSchema,
   generatePayloadSchema,
   type Admission,
   type Artifact,
@@ -23,7 +24,10 @@ import { MetricsQueries } from './metrics-queries.js';
 import { noopObserver, type RepositoryObserver } from './observer.js';
 import type { Entry, FeatureState } from './schema.js';
 import { ServiceStateStore } from './state.js';
-import { TaskOperations } from './task-operations.js';
+import {
+  TaskOperations,
+  type ActionableDeadFilter,
+} from './task-operations.js';
 import {
   backoff,
   narrowGeneratePayload,
@@ -199,7 +203,15 @@ export class Repository {
     outcome: 'done' | WorkError,
     digestDelta?: DigestStats,
   ): void {
-    this.tasks.settle(task, outcome, digestDelta);
+    this.db.transaction(() => {
+      this.tasks.assertOwner(task);
+      if (digestDelta)
+        this.taskOps.addDigestStats(
+          digestPayloadSchema.parse(task.payload).digest_run_id,
+          digestDelta,
+        );
+      this.tasks.settle(task, outcome);
+    });
   }
   reap(): number {
     return this.tasks.reap();
@@ -215,7 +227,7 @@ export class Repository {
     this.taskOps.updateBackfill(task, progress, admissions);
   }
   addDigestStats(runId: number, delta: DigestStats): void {
-    this.tasks.addDigestStats(runId, delta);
+    this.taskOps.addDigestStats(runId, delta);
   }
   requeueReason(task: Task) {
     return this.taskOps.requeueReason(task);
@@ -225,6 +237,12 @@ export class Repository {
   }
   requeue(id: number): Task {
     return this.taskOps.requeue(id);
+  }
+  listActionableDead(filter?: ActionableDeadFilter): Task[] {
+    return this.taskOps.listActionableDead(filter);
+  }
+  requeueActionable(filter?: ActionableDeadFilter): Task[] {
+    return this.taskOps.requeueActionable(filter);
   }
   safeTask(task: Task) {
     return this.taskOps.safeTask(task);
@@ -349,16 +367,22 @@ export class Repository {
         );
       }
       if (retryKinds.length) {
+        const allDeferred = retryKinds.every(
+          (k) => failures[k]!.detail.code === 'ai_providers_unavailable',
+        );
+        const nextAttempts = allDeferred
+          ? Math.max(0, task.attempts - 1)
+          : task.attempts;
         const next = this.tasks.createTask(
           'generate_artifacts',
           task.dedup_key,
           task.entry_id,
           narrowGeneratePayload(payload, retryKinds),
           null,
-          task.attempts,
+          nextAttempts,
           this.now() +
             Math.max(
-              backoff(payload.retry_policy, task.attempts),
+              allDeferred ? 1000 : backoff(payload.retry_policy, nextAttempts),
               ...retryKinds.map((k) => failures[k]!.retryAfterMs),
             ),
         );

@@ -228,9 +228,10 @@ export class ArtifactStore {
       }
       const error = failures[kind];
       if (!error) throw new Error('missing_generation_outcome');
+      const deferred = error.detail.code === 'ai_providers_unavailable';
       if (
-        error.detail.retryable &&
-        attempts < payload.retry_policy.max_attempts
+        deferred ||
+        (error.detail.retryable && attempts < payload.retry_policy.max_attempts)
       )
         retryKinds.push(kind);
       else terminalKinds.push(kind);

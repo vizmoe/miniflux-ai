@@ -34,6 +34,7 @@ const events = z.enum([
   'webhook_rejected',
   'language_detected',
   'entry_reconciled',
+  'ai_recovery_requeued',
 ]);
 const fieldsSchema = z
   .object({
@@ -67,6 +68,7 @@ const fieldsSchema = z
     error: lastErrorSchema.optional(),
     language_detection: languageDiagnosticSchema.optional(),
     recovery_outcome: z.enum(RECOVERY_OUTCOMES).optional(),
+    requeued_count: z.int().positive().optional(),
   })
   .strict();
 export function createLogger(
