@@ -1,25 +1,21 @@
 import './style.css';
 import { createApiClient, HttpError, loginError } from './api.js';
+import { bindModelForm } from './model-actions.js';
 import { ScopeEditor } from './scopes.js';
 import type {
   Dashboard,
+  EntryList,
   Model,
   Scopes,
   Status,
   Subscriptions,
+  Task,
 } from './types.js';
 import { formText, heading, icon, label, loadErrorView } from './ui.js';
-import {
-  renderEntriesView,
-  showEntryDialog,
-  type EntryFilter,
-} from './views/entries.js';
+import { showEntryDialog, type EntryFilter } from './views/entries.js';
 import { mountLoginView } from './views/login.js';
-import { bindModelForm } from './model-actions.js';
 import { providerCard, readModelForm, renderModelView } from './views/model.js';
 import { renderOverview } from './views/overview.js';
-import { renderSystemView } from './views/system.js';
-import { renderTasksView, type TaskFilter } from './views/tasks.js';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const dialog = document.querySelector<HTMLDialogElement>('#details')!;
@@ -28,11 +24,8 @@ const skip = document.querySelector<HTMLAnchorElement>('.skip')!;
 
 const routes = [
   ['overview', 'Overview'],
-  ['entries', 'Entries'],
-  ['tasks', 'Tasks'],
   ['model', 'Models'],
-  ['scopes', 'Processing rules'],
-  ['system', 'System'],
+  ['scopes', 'Rules'],
 ] as const;
 type RouteId = (typeof routes)[number][0];
 const routeIds = new Set<string>(routes.map(([id]) => id));
@@ -55,15 +48,12 @@ let authenticated = false,
   version = 0;
 let model: Model | undefined;
 let scopeEditor: ScopeEditor | undefined;
-let entryCursor: number | null = null,
-  taskCursor: number | null = null;
+let entryCursor: number | null = null;
 let entryFilter: EntryFilter = {
-    q: '',
-    state: '',
-    feature: 'translation',
-    feed_id: '',
-  },
-  taskFilter: TaskFilter = { state: '', type: '' };
+  q: '',
+  state: '',
+  feature: 'translation',
+};
 
 const route = (): RouteId => currentRoute;
 
@@ -124,7 +114,7 @@ function shell() {
     )
     .join('');
   const signOut = authRequired
-    ? `<button class="logout" data-action="logout">${icon('logout')}Sign out</button>`
+    ? `<button type="button" class="logout" data-action="logout">${icon('logout')}Sign out</button>`
     : '';
   app.innerHTML = `<header class="site-header"><div class="site-header-inner"><a class="wordmark" href="/" data-route="overview"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></a><nav aria-label="Main">${navigation}</nav>${signOut}</div></header><main id="content" tabindex="-1"></main>`;
 }
@@ -145,6 +135,17 @@ async function prepareScopeEditor(ticket: number) {
       failed,
     );
   return scopeEditor;
+}
+
+function entryQuery(): URLSearchParams {
+  const query = new URLSearchParams({
+    limit: '20',
+    feature: entryFilter.feature,
+  });
+  if (entryFilter.q) query.set('q', entryFilter.q);
+  if (entryFilter.state) query.set('state', entryFilter.state);
+  if (entryCursor) query.set('before_id', String(entryCursor));
+  return query;
 }
 
 async function render() {
@@ -169,23 +170,24 @@ async function render() {
       html = renderModelView(model);
     } else if (current === 'scopes') {
       pageScopeEditor = await prepareScopeEditor(ticket);
-      html = `${heading('Processing rules')}<div id="scope-editor"></div>`;
-    } else if (current === 'entries')
-      html = await renderEntriesView(api, entryFilter, entryCursor);
-    else if (current === 'tasks')
-      html = await renderTasksView(api, taskFilter, taskCursor);
-    else if (current === 'system') {
-      const [status, config] = await Promise.all([
-        api<Status>('/admin/status'),
-        api('/admin/config'),
-      ]);
-      html = renderSystemView(status, config);
+      html = `${heading('Rules')}<div id="scope-editor"></div>`;
     } else {
-      const [stats, settings] = await Promise.all([
+      const [stats, settings, status, entries, tasks] = await Promise.all([
         api<Dashboard>('/admin/stats'),
         api<Model>('/admin/model'),
+        api<Status>('/admin/status'),
+        api<EntryList>(`/admin/entries?${entryQuery()}`),
+        api<{ tasks: Task[] }>('/admin/tasks?state=dead&limit=10'),
       ]);
-      html = renderOverview(stats, settings);
+      html = renderOverview({
+        stats,
+        model: settings,
+        status,
+        entries,
+        failedTasks: tasks.tasks,
+        filter: entryFilter,
+        cursor: entryCursor,
+      });
     }
     if (ticket === version && authenticated) {
       content.innerHTML = html;
@@ -205,26 +207,18 @@ function bindForms() {
   const modelForm = document.querySelector<HTMLFormElement>('#model-form');
   if (modelForm && model)
     bindModelForm(modelForm, api, model.allow_insecure_http);
-  for (const id of ['entry-filter', 'task-filter', 'model-form'])
+  for (const id of ['entry-filter', 'model-form'])
     document.getElementById(id)?.addEventListener('submit', (event) => {
       event.preventDefault();
       const form = event.currentTarget as HTMLFormElement,
         values = new FormData(form);
       if (id === 'entry-filter') {
         entryFilter = {
-          ...entryFilter,
           q: formText(values, 'q'),
           state: formText(values, 'state'),
           feature: formText(values, 'feature'),
         };
         entryCursor = null;
-        void render();
-      } else if (id === 'task-filter') {
-        taskFilter = {
-          state: formText(values, 'state'),
-          type: formText(values, 'type'),
-        };
-        taskCursor = null;
         void render();
       } else {
         const button = form.querySelector<HTMLButtonElement>(
@@ -265,6 +259,11 @@ async function namedAction(target: HTMLElement) {
     case 'remove-provider':
       target.closest('[data-provider]')?.remove();
       break;
+    case 'clear-entry-filter':
+      entryFilter = { ...entryFilter, q: '', state: '' };
+      entryCursor = null;
+      await render();
+      break;
     case 'logout':
       if (
         scopeEditor?.hasUnsaved() &&
@@ -288,25 +287,9 @@ async function namedAction(target: HTMLElement) {
 
 async function action(target: HTMLElement) {
   await namedAction(target);
-  if (target.dataset.feed) {
-    entryFilter.feed_id = target.dataset.feed;
-    entryCursor = null;
-    navigate('entries');
-  }
-  if (target.dataset.action === 'clear-feed') {
-    entryFilter.feed_id = '';
-    entryCursor = null;
-    await render();
-  }
   if (target.dataset.action === 'entries-first' || target.dataset.entriesNext) {
     entryCursor = target.dataset.entriesNext
       ? Number(target.dataset.entriesNext)
-      : null;
-    await render();
-  }
-  if (target.dataset.action === 'tasks-first' || target.dataset.tasksNext) {
-    taskCursor = target.dataset.tasksNext
-      ? Number(target.dataset.tasksNext)
       : null;
     await render();
   }
@@ -366,7 +349,7 @@ document.addEventListener('click', (event) => {
     return;
   }
   const target = (event.target as Element).closest<HTMLElement>(
-    '[data-action], [data-feed], [data-requeue], [data-reprocess], [data-entry], [data-entries-next], [data-tasks-next]',
+    '[data-action], [data-requeue], [data-reprocess], [data-entry], [data-entries-next]',
   );
   if (
     !target ||

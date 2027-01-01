@@ -12,7 +12,7 @@ test('administrator limits processing with both lists and sees blocklist priorit
 }) => {
   await signIn(page);
   await expect(
-    page.getByRole('heading', { name: 'Processing rules', exact: true }),
+    page.getByRole('heading', { name: 'Rules', exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Save changes', exact: true }),
@@ -40,9 +40,7 @@ test('administrator limits processing with both lists and sees blocklist priorit
   ).toBeDisabled();
   await page.getByRole('button', { name: /Translation/, exact: false }).click();
   await page.getByRole('link', { name: 'Overview', exact: true }).click();
-  await page
-    .getByRole('link', { name: 'Processing rules', exact: true })
-    .click();
+  await page.getByRole('link', { name: 'Rules', exact: true }).click();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expandSelected(page, 'Blocklist');
   await expect(
@@ -98,9 +96,7 @@ async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('Admin token').fill('test-admin-credential');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page
-    .getByRole('link', { name: 'Processing rules', exact: true })
-    .click();
+  await page.getByRole('link', { name: 'Rules', exact: true }).click();
   await expect(page).toHaveURL('http://127.0.0.1:4199/');
   await expect(
     page.getByRole('region', { name: 'Blocklist', exact: true }),

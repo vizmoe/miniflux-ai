@@ -59,26 +59,20 @@ async function checkContrast(page: Page) {
       '.small',
       '.help',
       '.tag',
-      '.top-tag',
+      '.health-pill',
       '.eyebrow',
-      '.nav-caption',
       '.stat-top',
       '.stat-number',
-      '.stat-word',
-      '.pipeline-item',
-      '.text-link',
+      '.failed-task-title',
       'th',
       'td',
-      '.feed-mark',
       '.badge',
-      '.stat-icon',
-      '.chart-foot',
-      '.panel-foot',
       '.pagination',
       '.optional',
       '.empty',
       '.form-error',
       '.error-panel',
+      '.restart-banner',
       '.task-error',
       '.notice:not(:empty)',
       '.probe-status:not([hidden])',
@@ -88,7 +82,6 @@ async function checkContrast(page: Page) {
       '.provider-title',
       'summary',
       'pre',
-      '.chart text',
       ':focus-visible',
     ];
     for (const element of document.querySelectorAll(selectors.join(','))) {
@@ -98,12 +91,9 @@ async function checkContrast(page: Page) {
       const style = getComputedStyle(element);
       const backdrop = background(element);
       const selector = element.tagName + '.' + [...element.classList].join('.');
-      const foreground = element.matches('.chart text')
-        ? style.fill
-        : style.color;
       results.push({
         selector,
-        ratio: contrast(foreground, backdrop),
+        ratio: contrast(style.color, backdrop),
         minimum: 4.5,
       });
       if (element.matches('input[placeholder]')) {
@@ -128,17 +118,6 @@ async function checkContrast(page: Page) {
         });
       }
     }
-    for (const bar of document.querySelectorAll('.bar')) {
-      const track = bar.parentElement!.querySelector('.bar-track')!;
-      results.push({
-        selector: '.bar',
-        ratio: contrast(
-          getComputedStyle(bar).fill,
-          rgba(getComputedStyle(track).fill).slice(0, 3),
-        ),
-        minimum: 3,
-      });
-    }
     return results;
   });
   expect(measurements.length).toBeGreaterThan(0);
@@ -149,7 +128,7 @@ async function checkContrast(page: Page) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`${colorScheme} text, controls and charts meet contrast requirements`, async ({
+  test(`${colorScheme} text, controls and overlays meet contrast requirements`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
@@ -167,20 +146,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByLabel('Admin token').fill('test-admin-credential');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-    for (const label of [
-      'Overview',
-      'Models',
-      'Processing rules',
-      'Entries',
-      'Tasks',
-      'System',
-    ]) {
+    for (const label of ['Overview', 'Models', 'Rules']) {
       await page.getByRole('link', { name: label, exact: true }).click();
       await expect(page).toHaveURL('http://127.0.0.1:4199/');
       await expect(page.locator('.page-heading')).toBeVisible();
       await checkContrast(page);
     }
     await page.getByRole('link', { name: 'Models', exact: true }).click();
+    await page.locator('.failover-disclosure > summary').click();
     const firstCard = page.locator('[data-provider]').first();
     await firstCard
       .getByRole('button', { name: 'Test connection', exact: true })
@@ -194,7 +167,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       firstCard.locator('[data-combobox-popover]').getByRole('option').first(),
     ).toBeVisible();
     await checkContrast(page);
-    await page.getByRole('link', { name: 'Entries', exact: true }).click();
+    await page.getByRole('link', { name: 'Overview', exact: true }).click();
     await page
       .getByRole('button', { name: 'View entry 6', exact: true })
       .click();

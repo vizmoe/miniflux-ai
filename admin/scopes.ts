@@ -108,10 +108,6 @@ export class ScopeEditor {
     const selection = this.draft().value[list];
     const count = selection.feed_ids.length + selection.category_ids.length;
     const title = list === 'blocklist' ? 'Blocklist' : 'Allowlist';
-    const subtitle =
-      list === 'blocklist'
-        ? 'Always skip. Takes priority.'
-        : 'Include these feeds and categories.';
     const groups = selectedGroupsHtml(
       this.subscriptions,
       selection,
@@ -125,7 +121,7 @@ export class ScopeEditor {
     const content = count
       ? `<div class="scope-selected-items">${groups}</div>`
       : `<div class="scope-empty">${empty}</div>`;
-    return `<section class="panel scope-list" aria-label="${title}"><div class="scope-list-head"><div><h2>${title} <span class="scope-count">${count}</span></h2><p class="help">${subtitle}</p></div><button type="button" data-edit-list="${list}" aria-label="Edit ${list}" ${this.subscriptions ? '' : 'disabled'}>Edit</button></div>${content}</section>`;
+    return `<section class="panel scope-list" aria-label="${title}"><div class="scope-list-head"><h2>${title} <span class="scope-count">${count}</span></h2><button type="button" data-edit-list="${list}" aria-label="Edit ${list}" ${this.subscriptions ? '' : 'disabled'}>Edit</button></div>${content}</section>`;
   }
   private modePicker(): string {
     const current = this.draft();
@@ -134,16 +130,12 @@ export class ScopeEditor {
       {
         value: 'allow',
         title: 'All feeds',
-        detail: additional
-          ? 'Process unmatched feeds after YAML rules.'
-          : 'Process feeds unless blocked.',
+        detail: additional ? 'After YAML rules' : 'Unless blocked',
       },
       {
         value: 'deny',
         title: 'Selected feeds',
-        detail: additional
-          ? 'Skip unmatched feeds after YAML rules.'
-          : 'Process only the allowlist.',
+        detail: additional ? 'After YAML rules' : 'Allowlist only',
       },
     ];
     const rows = options
@@ -256,7 +248,7 @@ export class ScopeEditor {
     const errorPanel = this.error
       ? `<p class="error-panel" role="alert">${esc(this.error)}</p>`
       : '';
-    return `<form id="scope-form"><fieldset class="scope-controls" ${this.saving ? 'disabled' : ''}><div class="scope-targets" role="group" aria-label="Feature">${targets}${disabled}</div>${unavailable}${this.modePicker()}<div class="scope-grid">${this.listCard('blocklist')}${this.listCard('allowlist')}</div>${this.preview()}${this.additionalRules()}${this.conflictNotice()}${errorPanel}<div class="scope-savebar"><div><strong data-save-status tabindex="-1">${state}</strong><small>Applies immediately to new work. Existing tasks continue.</small></div><div class="actions"><button type="button" data-reset ${dirty ? '' : 'disabled'}>Reset changes</button><button type="submit" class="primary" ${saveDisabled ? 'disabled' : ''}>${saveLabel}</button></div></div></fieldset></form>`;
+    return `<form id="scope-form"><fieldset class="scope-controls" ${this.saving ? 'disabled' : ''}><div class="scope-targets" role="group" aria-label="Feature">${targets}${disabled}</div>${unavailable}${this.modePicker()}<div class="scope-grid">${this.listCard('blocklist')}${this.listCard('allowlist')}</div>${this.preview()}${this.additionalRules()}${this.conflictNotice()}${errorPanel}<div class="scope-savebar"><strong data-save-status tabindex="-1">${state}</strong><div class="actions"><button type="button" data-reset ${dirty ? '' : 'disabled'}>Reset changes</button><button type="submit" class="primary" ${saveDisabled ? 'disabled' : ''}>${saveLabel}</button></div></div></fieldset></form>`;
   }
   private redraw(focus?: string): void {
     if (!this.root?.isConnected) return;

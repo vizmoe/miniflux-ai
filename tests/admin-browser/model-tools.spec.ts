@@ -163,9 +163,8 @@ test('auto-discovered model combobox, masked API keys, presets, fixed timeout, a
 
     // Capture full-site dark screenshots for visual audit and verify URL stays clean at /.
     for (const [label, file] of [
-      ['Entries', 'entries-dark.png'],
-      ['Tasks', 'tasks-dark.png'],
-      ['System', 'system-dark.png'],
+      ['Overview', 'overview-dark.png'],
+      ['Rules', 'rules-dark.png'],
     ] as const) {
       await page.getByRole('link', { name: label, exact: true }).click();
       await expect(page).toHaveURL('http://127.0.0.1:4199/');

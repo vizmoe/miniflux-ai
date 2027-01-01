@@ -14,11 +14,9 @@ const icons: Record<string, string> = {
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   entries: '<path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h6"/>',
-  tasks: '<path d="m3 7 2 2 4-4M12 7h9M3 15l2 2 4-4M12 15h9"/>',
   model: '<path d="m12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8"/>',
   scopes:
     '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
-  system: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
   arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
   refresh:
     '<path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 3M4 16l2 3a7 7 0 0 0 12-2"/>',
@@ -29,7 +27,7 @@ const icons: Record<string, string> = {
 };
 
 export const icon = (name: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? icons.entries}</svg>`;
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? icons.entries}</svg>`;
 
 const labels: Record<string, string> = {
   ready: 'Ready',
@@ -70,7 +68,7 @@ export function empty(message: string) {
 }
 
 export function heading(title: string, extra = '') {
-  return `<div class="page-heading"><div class="page-heading-title"><h1>${title}</h1>${extra}</div><div class="page-heading-actions"><button data-action="refresh">${icon('refresh')}Refresh</button></div></div>`;
+  return `<div class="page-heading"><div class="page-heading-title"><h1>${title}</h1>${extra}</div><div class="page-heading-actions"><button type="button" class="button-subtle" data-action="refresh">${icon('refresh')}Refresh</button></div></div>`;
 }
 
 export function loadErrorView(error: unknown) {
