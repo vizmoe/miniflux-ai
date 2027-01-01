@@ -14,7 +14,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'openai',
     name: 'OpenAI',
-    label: 'OpenAI — https://api.openai.com/v1',
+    label: 'OpenAI',
     group: 'cloud',
     baseUrl: 'https://api.openai.com/v1',
     defaultProviderId: 'openai',
@@ -22,7 +22,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'openrouter',
     name: 'OpenRouter',
-    label: 'OpenRouter — https://openrouter.ai/api/v1',
+    label: 'OpenRouter',
     group: 'cloud',
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultProviderId: 'openrouter',
@@ -30,7 +30,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'deepseek',
     name: 'DeepSeek',
-    label: 'DeepSeek — https://api.deepseek.com/v1',
+    label: 'DeepSeek',
     group: 'cloud',
     baseUrl: 'https://api.deepseek.com/v1',
     defaultProviderId: 'deepseek',
@@ -38,8 +38,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    label:
-      'Google Gemini — https://generativelanguage.googleapis.com/v1beta/openai',
+    label: 'Google Gemini',
     group: 'cloud',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultProviderId: 'gemini',
@@ -47,7 +46,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'groq',
     name: 'Groq',
-    label: 'Groq — https://api.groq.com/openai/v1',
+    label: 'Groq',
     group: 'cloud',
     baseUrl: 'https://api.groq.com/openai/v1',
     defaultProviderId: 'groq',
@@ -55,7 +54,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'siliconflow',
     name: 'SiliconFlow',
-    label: 'SiliconFlow — https://api.siliconflow.cn/v1',
+    label: 'SiliconFlow',
     group: 'cloud',
     baseUrl: 'https://api.siliconflow.cn/v1',
     defaultProviderId: 'siliconflow',
@@ -63,8 +62,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'dashscope',
     name: 'DashScope (Qwen)',
-    label:
-      'DashScope (Qwen) — https://dashscope.aliyuncs.com/compatible-mode/v1',
+    label: 'DashScope (Qwen)',
     group: 'cloud',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     defaultProviderId: 'dashscope',
@@ -72,7 +70,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'ollama',
     name: 'Ollama',
-    label: 'Ollama (:11434) — http://localhost:11434/v1',
+    label: 'Ollama (:11434)',
     group: 'local',
     baseUrl: 'http://localhost:11434/v1',
     defaultProviderId: 'ollama',
@@ -81,7 +79,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'lmstudio',
     name: 'LM Studio',
-    label: 'LM Studio (:1234) — http://localhost:1234/v1',
+    label: 'LM Studio (:1234)',
     group: 'local',
     baseUrl: 'http://localhost:1234/v1',
     defaultProviderId: 'lmstudio',
@@ -90,7 +88,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'vllm',
     name: 'vLLM',
-    label: 'vLLM (:8000) — http://localhost:8000/v1',
+    label: 'vLLM (:8000)',
     group: 'local',
     baseUrl: 'http://localhost:8000/v1',
     defaultProviderId: 'vllm',
@@ -99,7 +97,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'litellm',
     name: 'LiteLLM',
-    label: 'LiteLLM (:4000) — http://localhost:4000/v1',
+    label: 'LiteLLM (:4000)',
     group: 'local',
     baseUrl: 'http://localhost:4000/v1',
     defaultProviderId: 'litellm',
@@ -108,7 +106,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'oneapi',
     name: 'One API / New API',
-    label: 'One API / New API (:3000) — http://localhost:3000/v1',
+    label: 'One API / New API (:3000)',
     group: 'local',
     baseUrl: 'http://localhost:3000/v1',
     defaultProviderId: 'oneapi',
@@ -117,7 +115,7 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'llamacpp',
     name: 'llama.cpp',
-    label: 'llama.cpp (:8080) — http://localhost:8080/v1',
+    label: 'llama.cpp (:8080)',
     group: 'local',
     baseUrl: 'http://localhost:8080/v1',
     defaultProviderId: 'llamacpp',
@@ -126,17 +124,13 @@ export const SERVICE_PRESETS: readonly ServicePreset[] = [
   {
     id: 'sglang',
     name: 'SGLang',
-    label: 'SGLang (:30000) — http://localhost:30000/v1',
+    label: 'SGLang (:30000)',
     group: 'local',
     baseUrl: 'http://localhost:30000/v1',
     defaultProviderId: 'sglang',
     port: 30000,
   },
 ];
-
-export const LOCAL_SERVICE_PRESETS = SERVICE_PRESETS.filter(
-  (preset) => preset.group === 'local',
-);
 
 function normalizePresetUrl(value: string): string {
   return value.trim().replace(/\/+$/, '').toLowerCase();
@@ -163,5 +157,5 @@ export function presetOptionsHtml(currentUrl = ''): string {
           `<option value="${preset.id}" ${preset.id === matched ? 'selected' : ''}>${esc(preset.label)}</option>`,
       )
       .join('');
-  return `<option value="" ${matched ? '' : 'selected'}>Custom endpoint</option><optgroup label="Cloud APIs">${renderGroup('cloud')}</optgroup><optgroup label="Local & self-hosted (default ports)">${renderGroup('local')}</optgroup>`;
+  return `<option value="" ${matched ? '' : 'selected'}>Presets…</option><optgroup label="Cloud">${renderGroup('cloud')}</optgroup><optgroup label="Local / self-hosted">${renderGroup('local')}</optgroup>`;
 }

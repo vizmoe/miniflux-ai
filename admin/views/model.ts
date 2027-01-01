@@ -1,8 +1,9 @@
 import { esc } from '../html.js';
-import { LOCAL_SERVICE_PRESETS, presetOptionsHtml } from '../model-presets.js';
+import { presetOptionsHtml } from '../model-presets.js';
 import type { Model } from '../types.js';
 import { date, formText, heading, icon } from '../ui.js';
 
+const FIXED_PROVIDER_TIMEOUT_MS = 180_000;
 let providerFieldId = 0;
 
 export function providerCard(
@@ -29,22 +30,29 @@ export function providerCard(
   const showHttpWarning =
     !allowInsecureHttp &&
     Boolean(p?.base_url.trim().toLowerCase().startsWith('http://'));
-  const recovery = p?.health.retry_at
-    ? `<p class="help">Retry after: ${esc(date(new Date(p.health.retry_at).toISOString()))}</p>`
+  const timeoutMs = p?.request_timeout_ms ?? FIXED_PROVIDER_TIMEOUT_MS;
+  const notes = [
+    p?.health.retry_at
+      ? `<span class="small">Retry after ${esc(date(new Date(p.health.retry_at).toISOString()))}</span>`
+      : '',
+    p?.health.last_failure
+      ? `<span class="small">Last error: <span class="mono">${esc(p.health.last_failure)}</span></span>`
+      : '',
+  ].filter(Boolean);
+  const metaNotes = notes.length
+    ? `<div class="provider-meta-notes">${notes.join('')}</div>`
     : '';
-  const lastFailure = p?.health.last_failure
-    ? `<p class="help">Last error: <span class="mono">${esc(p.health.last_failure)}</span></p>`
-    : '';
-  return `<fieldset class="provider-card" data-provider="${id}"><legend class="sr-only">${esc(title)}</legend><div class="provider-heading"><div class="provider-heading-main"><span class="provider-title">${esc(title)}</span><span class="badge ${badgeTone}">${healthLabels[status]}</span></div><button type="button" class="button-danger" data-action="remove-provider" aria-label="Remove ${esc(title)}">Remove</button></div><div class="provider-body"><div class="provider-pair"><label>Provider ID<input name="${field('id')}" required pattern="[a-z0-9][a-z0-9_-]{0,63}" maxlength="64" value="${esc(p?.id ?? '')}" placeholder="primary" /></label><label>Priority<input name="${field('priority')}" type="number" required min="0" max="9007199254740991" step="1" value="${p?.priority ?? 100}" /></label></div><label>Service preset<select data-preset>${presetOptionsHtml(p?.base_url)}</select></label><div class="provider-field"><label for="${field('base_url')}">API Base URL</label><input id="${field('base_url')}" name="${field('base_url')}" type="url" required maxlength="2048" value="${esc(p?.base_url ?? '')}" placeholder="https://api.example.com/v1" /><p class="field-hint" data-http-warning ${showHttpWarning ? '' : 'hidden'}>HTTP endpoints require <span class="mono">runtime.allow_insecure_http: true</span> in <span class="mono">config.yaml</span>.</p></div><div class="provider-field"><label>API Key <span class="optional">${p?.api_key_configured ? 'Saved' : 'Required'}</span><input name="${field('api_key')}" type="password" autocomplete="new-password" maxlength="4096" placeholder="${p?.api_key_configured ? 'Leave blank to keep current key' : 'Enter API key'}" /></label><p class="help">New provider IDs or changed URLs require a key. Local services without auth still need a placeholder key when saving.</p></div><div class="provider-field"><label for="${field('model')}">Model</label><div class="input-action-row"><input id="${field('model')}" name="${field('model')}" required maxlength="256" value="${esc(p?.model ?? '')}" placeholder="Model ID" /><button type="button" data-model-action="discover">${icon('search')}Discover models</button></div><div class="model-discovery" data-discovery-panel hidden></div></div><div class="provider-pair provider-pair-end"><label>Timeout (s)<input name="${field('timeout')}" type="number" min="0.001" max="600" step="0.001" required value="${(p?.request_timeout_ms ?? 180000) / 1000}" /></label><label class="provider-enabled"><input name="${field('enabled')}" type="checkbox" ${p?.enabled !== false ? 'checked' : ''} />Enabled</label></div>${recovery}${lastFailure}</div><div class="provider-footer"><div class="provider-footer-actions"><button type="button" data-model-action="test">${icon('plug')}Test connection</button><span class="small">Verifies live JSON-mode completion without saving.</span></div><div class="probe-status" data-probe-status role="status" aria-live="polite" hidden></div></div></fieldset>`;
+  const keyBadge = p?.api_key_preview
+    ? `<span class="tag mono" data-key-preview>${esc(p.api_key_preview)}</span>`
+    : '<span class="optional">Required</span>';
+
+  return `<fieldset class="provider-card" data-provider="${id}" data-timeout-ms="${timeoutMs}"><legend class="sr-only">${esc(title)}</legend><div class="provider-head"><div class="provider-head-left"><span class="provider-title">${esc(title)}</span><span class="badge ${badgeTone}">${healthLabels[status]}</span></div><div class="provider-head-actions"><label class="switch-control"><input name="${field('enabled')}" type="checkbox" ${p?.enabled !== false ? 'checked' : ''} /><span>Enabled</span></label><button type="button" data-model-action="test">${icon('plug')}Test connection</button><button type="button" class="button-danger" data-action="remove-provider" aria-label="Remove ${esc(title)}">Remove</button></div></div><div class="provider-body"><div class="provider-row-id"><label>Provider ID<input name="${field('id')}" required pattern="[a-z0-9][a-z0-9_-]{0,63}" maxlength="64" value="${esc(p?.id ?? '')}" placeholder="primary" /></label><label>Priority<input name="${field('priority')}" type="number" required min="0" max="9007199254740991" step="1" value="${p?.priority ?? 100}" /></label></div><div class="provider-field"><div class="field-label-row"><label for="${field('base_url')}">API Base URL</label><select class="preset-select" data-preset aria-label="Service preset">${presetOptionsHtml(p?.base_url)}</select></div><input id="${field('base_url')}" name="${field('base_url')}" type="url" required maxlength="2048" value="${esc(p?.base_url ?? '')}" placeholder="https://api.example.com/v1" /><p class="field-hint" data-http-warning ${showHttpWarning ? '' : 'hidden'}>HTTP requires <span class="mono">allow_insecure_http: true</span></p></div><div class="provider-row-pair"><div class="provider-field"><div class="field-label-row"><label for="${field('api_key')}">API Key</label>${keyBadge}</div><input id="${field('api_key')}" name="${field('api_key')}" type="password" autocomplete="new-password" maxlength="4096" placeholder="${p?.api_key_configured ? 'Leave blank to keep current key' : 'Enter API key'}" /></div><div class="provider-field"><div class="field-label-row"><label for="${field('model')}">Model</label></div><div class="combobox" data-model-combobox><input id="${field('model')}" name="${field('model')}" required maxlength="256" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${field('listbox')}" value="${esc(p?.model ?? '')}" placeholder="Select or enter model ID" /><button type="button" class="combobox-toggle" data-combobox-toggle aria-label="Toggle options" tabindex="-1">${icon('chevron')}</button><div id="${field('listbox')}" class="combobox-popover" data-combobox-popover hidden><div class="combobox-bar"><span class="combobox-meta" data-combobox-meta></span><button type="button" class="combobox-refresh" data-combobox-refresh aria-label="Refresh list" title="Refresh list">${icon('refresh')}</button></div><div class="combobox-list" role="listbox" aria-label="Available options" data-combobox-list></div></div></div></div></div></div>${metaNotes}<div class="probe-status" data-probe-status role="status" aria-live="polite" hidden></div></fieldset>`;
 }
 
 export function renderModelView(m: Model): string {
   providerFieldId = 0;
-  const ports = LOCAL_SERVICE_PRESETS.map(
-    (preset) =>
-      `<div class="port-row"><dt>${esc(preset.name)}</dt><dd class="mono">:${preset.port}/v1</dd></div>`,
-  ).join('');
-  return `${heading('Models')}<div class="settings-grid"><section class="panel settings-panel"><div class="panel-heading"><div><h2>Providers</h2><p>Higher priority first; list order breaks ties.</p></div><span class="badge ${m.configured ? 'success' : 'waiting'}">${m.configured ? 'Configured' : 'Not configured'}</span></div><form id="model-form"><div id="provider-list">${m.providers.length ? m.providers.map((p) => providerCard(p, m.allow_insecure_http)).join('') : providerCard(undefined, m.allow_insecure_http)}</div><button type="button" data-action="add-provider">＋ Add provider</button><div class="failover-settings"><h3>Failover</h3><div class="provider-pair"><label>Failure threshold<input name="failure_threshold" type="number" required min="1" max="100" step="1" value="${m.failover.failure_threshold}" /></label><label>Cooldown<input name="cooldown" required pattern="[1-9][0-9]*[smhd]" value="${esc(m.failover.cooldown)}" placeholder="5m" /></label></div><p class="help">Consecutive failures before cooldown. Use s, m, h or d; upstream retry delays may extend it.</p></div>${m.restart_required ? '<p class="form-error">Restart to apply other configuration changes.</p>' : ''}<div class="form-actions"><span class="small">Applies to new calls</span><button class="primary" type="submit">Save ${icon('arrow')}</button></div></form></section><aside class="settings-aside"><section class="panel aside-card"><h2>Compatibility</h2><p>Chat Completions with JSON output. Supports JSON and SSE responses.</p><div class="aside-note"><strong>Discovery &amp; connectivity</strong><p>Discover queries <span class="mono">GET /models</span> (with Ollama <span class="mono">/api/tags</span> fallback). Testing checks live JSON output without changing saved settings or health counters.</p></div></section><section class="panel aside-card"><h2>Common service ports</h2><p>Default endpoints for local and self-hosted gateways.</p><dl class="port-list">${ports}</dl></section></aside></div>`;
+  const statusBadge = `<span class="badge ${m.configured ? 'success' : 'waiting'}">${m.configured ? 'Configured' : 'Not configured'}</span>`;
+  return `<div class="models-shell">${heading('Models', statusBadge)}<form id="model-form"><div id="provider-list">${m.providers.length ? m.providers.map((p) => providerCard(p, m.allow_insecure_http)).join('') : providerCard(undefined, m.allow_insecure_http)}</div><div class="models-toolbar"><button type="button" data-action="add-provider">${icon('plus')}Add provider</button></div><section class="failover-card"><h2>Failover</h2><div class="provider-row-pair"><label>Failure threshold<input name="failure_threshold" type="number" required min="1" max="100" step="1" value="${m.failover.failure_threshold}" /></label><label>Cooldown<input name="cooldown" required pattern="[1-9][0-9]*[smhd]" value="${esc(m.failover.cooldown)}" placeholder="5m" /></label></div></section>${m.restart_required ? '<p class="form-error">Restart required to apply non-model configuration changes.</p>' : ''}<div class="form-actions"><button class="primary" type="submit">Save ${icon('arrow')}</button></div></form></div>`;
 }
 
 export function readModelForm(
@@ -62,6 +70,7 @@ export function readModelForm(
       (card) => {
         const get = (name: string) =>
           formText(values, `provider_${card.dataset.provider}_${name}`);
+        const timeout = Number(card.dataset.timeoutMs);
         return {
           id: get('id'),
           priority: Number(get('priority')),
@@ -69,7 +78,10 @@ export function readModelForm(
           base_url: get('base_url'),
           model: get('model'),
           api_key: get('api_key'),
-          request_timeout_ms: Math.round(Number(get('timeout')) * 1000),
+          request_timeout_ms:
+            Number.isInteger(timeout) && timeout >= 1 && timeout <= 600_000
+              ? timeout
+              : FIXED_PROVIDER_TIMEOUT_MS,
         };
       },
     ),

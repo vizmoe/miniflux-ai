@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('model presets, discovery, selection, and connectivity testing work across light, dark, and mobile', async ({
+test('auto-discovered model combobox, masked API keys, presets, fixed timeout, and connectivity test work across light, dark, and mobile', async ({
   page,
 }, testInfo) => {
   const errors: string[] = [];
@@ -16,40 +16,43 @@ test('model presets, discovery, selection, and connectivity testing work across 
 
   const initial = await (await page.request.get('/admin/model')).json();
   try {
-    // Common local service ports are documented in the reference panel.
-    await expect(
-      page.getByRole('heading', { name: 'Common service ports', exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText(':11434/v1', { exact: true })).toBeVisible();
-    await expect(page.getByText(':1234/v1', { exact: true })).toBeVisible();
-    await expect(page.getByText(':8000/v1', { exact: true })).toBeVisible();
-
     const primary = page.locator('[data-provider]').first();
 
-    // Discover models using the saved API key without retyping it.
-    await primary
-      .getByRole('button', { name: 'Discover models', exact: true })
-      .click();
-    const discovery = primary.locator('[data-discovery-panel]');
-    await expect(discovery).toBeVisible();
-    await expect(discovery).toContainText('3 models');
-    await expect(discovery).toContainText('GET /v1/models');
+    // Timeout input is fixed (removed from UI) and configured API key shows a masked preview.
+    await expect(page.getByLabel('Timeout (s)')).toHaveCount(0);
+    await expect(primary.locator('[data-key-preview]')).toContainText('••••');
 
-    // Filter discovered models and pick one into the Model field.
-    const filter = discovery.getByRole('searchbox');
-    await filter.fill('qwen');
+    // Models auto-discover in background without clicking a manual Discover button.
+    const modelInput = primary.getByLabel('Model');
+    await modelInput.click();
+    const popover = primary.locator('[data-combobox-popover]');
+    await expect(popover).toBeVisible();
+    await expect(popover.locator('[data-combobox-meta]')).toContainText(
+      '3 models',
+    );
     await expect(
-      discovery.getByRole('button', { name: /qwen2\.5:14b/ }),
+      popover.getByRole('option', { name: /deepseek-chat/ }),
     ).toBeVisible();
     await expect(
-      discovery.getByRole('button', { name: /deepseek-chat/ }),
-    ).not.toBeVisible();
-    await discovery.getByRole('button', { name: /qwen2\.5:14b/ }).click();
-    await expect(primary.getByLabel('Model')).toHaveValue('qwen2.5:14b');
+      popover.getByRole('option', { name: /qwen2\.5:14b/ }),
+    ).toBeVisible();
+
+    // Typing filters discovered models live and offers custom model selection.
+    await modelInput.fill('qwen');
     await expect(
-      discovery.getByRole('button', { name: /qwen2\.5:14b/ }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    await filter.fill('');
+      popover.getByRole('option', { name: /qwen2\.5:14b/ }),
+    ).toBeVisible();
+    await expect(
+      popover.getByRole('option', { name: /deepseek-chat/ }),
+    ).toHaveCount(0);
+    await expect(
+      popover.getByRole('option', { name: /Use "qwen"/ }),
+    ).toBeVisible();
+
+    // Selecting a discovered option fills Model and closes the popover.
+    await popover.getByRole('option', { name: /qwen2\.5:14b/ }).click();
+    await expect(modelInput).toHaveValue('qwen2.5:14b');
+    await expect(popover).not.toBeVisible();
 
     // Test connectivity against the live fixture before saving.
     await primary
@@ -58,20 +61,21 @@ test('model presets, discovery, selection, and connectivity testing work across 
     const probeStatus = primary.locator('[data-probe-status]');
     await expect(probeStatus).toBeVisible();
     await expect(probeStatus).toContainText('Connected · qwen2.5:14b');
-    await expect(probeStatus).toContainText('JSON mode OK');
-    await expect(probeStatus).toContainText('30 tokens');
+    await expect(probeStatus).toContainText('JSON OK');
 
-    // Capture visual screenshots in dark & light modes with discovery + probe open.
+    // Reopen combobox to capture full-page screenshots with dropdown + probe open.
+    await modelInput.click();
+    await expect(popover).toBeVisible();
     for (const colorScheme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme });
       await page.screenshot({
-        path: testInfo.outputPath(`models-tools-${colorScheme}.png`),
+        path: testInfo.outputPath(`models-redesign-${colorScheme}.png`),
         fullPage: true,
         animations: 'disabled',
       });
     }
 
-    // Verify 390px mobile layout has zero horizontal overflow with discovery + probe open.
+    // Verify 390px mobile layout has zero horizontal overflow with dropdown + probe open.
     await page.setViewportSize({ width: 390, height: 844 });
     expect(
       await page.evaluate(
@@ -79,21 +83,31 @@ test('model presets, discovery, selection, and connectivity testing work across 
       ),
     ).toBe(true);
     await page.screenshot({
-      path: testInfo.outputPath('models-tools-mobile.png'),
+      path: testInfo.outputPath('models-redesign-mobile.png'),
       fullPage: true,
       animations: 'disabled',
     });
 
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.emulateMedia({ colorScheme: 'dark' });
+    await page.keyboard.press('Escape');
+    await expect(popover).not.toBeVisible();
 
-    // Save selected discovered model and confirm persistence across reload.
+    // Typing a custom model ID works alongside dropdown discovery and persists on save.
+    await modelInput.fill('custom/my-model');
+    await expect(
+      popover.getByRole('option', { name: /Use "custom\/my-model"/ }),
+    ).toBeVisible();
+    await popover
+      .getByRole('option', { name: /Use "custom\/my-model"/ })
+      .click();
+    await expect(modelInput).toHaveValue('custom/my-model');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('#notice')).toContainText('Settings saved.');
     await page.reload();
     await expect(
       page.locator('[data-provider]').first().getByLabel('Model'),
-    ).toHaveValue('qwen2.5:14b');
+    ).toHaveValue('custom/my-model');
 
     // Failed connectivity test escapes upstream messages safely.
     await page.route('**/admin/model/test', (route) =>
@@ -102,7 +116,7 @@ test('model presets, discovery, selection, and connectivity testing work across 
         json: {
           ok: false,
           latency_ms: 42,
-          model: 'qwen2.5:14b',
+          model: 'custom/my-model',
           transport: null,
           json_valid: false,
           usage: null,
@@ -145,18 +159,34 @@ test('model presets, discovery, selection, and connectivity testing work across 
       added.getByRole('button', { name: 'Remove ollama', exact: true }),
     ).toBeVisible();
 
+    // Capture full-site dark screenshots for visual audit.
+    for (const [route, file] of [
+      ['entries', 'entries-dark.png'],
+      ['tasks', 'tasks-dark.png'],
+      ['system', 'system-dark.png'],
+    ] as const) {
+      await page.goto(`/console/#${route}`);
+      await expect(page.locator('.page-heading')).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath(file),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+
     expect(errors).toEqual([]);
   } finally {
-    // Restore original model configuration so other browser specs remain independent.
     const latest = await (await page.request.get('/admin/model')).json();
     const restoredProviders = initial.providers.map(
       ({
         health,
         api_key_configured,
+        api_key_preview,
         ...provider
       }: Record<string, unknown>) => {
         void health;
         void api_key_configured;
+        void api_key_preview;
         return provider;
       },
     );

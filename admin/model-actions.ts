@@ -1,36 +1,48 @@
 import type { ApiRequest } from './api.js';
+import {
+  closeCombobox,
+  comboboxState,
+  renderCombobox,
+  runAutoDiscovery,
+  scheduleAutoDiscovery,
+  validHttpUrl,
+  type ComboboxCardRef,
+} from './model-combobox.js';
 import { findPresetById, matchPresetByUrl } from './model-presets.js';
 import {
   clearProbeStatus,
   formatHttpClientError,
   formatProbeError,
-  renderDiscoveryError,
-  renderDiscoverySuccess,
   renderProbeStatus,
 } from './model-probe-view.js';
-import type { ModelDiscoveryResult, ModelTestResult } from './types.js';
+import type { ModelTestResult } from './types.js';
 import { icon, num } from './ui.js';
 
-interface CardInputs {
-  id: HTMLInputElement;
-  baseUrl: HTMLInputElement;
-  apiKey: HTMLInputElement;
-  model: HTMLInputElement;
-  timeout: HTMLInputElement;
+interface CardInputs extends ComboboxCardRef {
   preset: HTMLSelectElement;
 }
+
+const FIXED_TIMEOUT_MS = 180_000;
 
 function cardInputs(card: HTMLElement): CardInputs {
   const key = card.dataset.provider!;
   const field = (name: string) =>
     card.querySelector<HTMLInputElement>(`[name="provider_${key}_${name}"]`)!;
+  const parsed = Number(card.dataset.timeoutMs);
   return {
     id: field('id'),
     baseUrl: field('base_url'),
     apiKey: field('api_key'),
     model: field('model'),
-    timeout: field('timeout'),
     preset: card.querySelector<HTMLSelectElement>('[data-preset]')!,
+    combobox: card.querySelector<HTMLElement>('[data-model-combobox]')!,
+    popover: card.querySelector<HTMLElement>('[data-combobox-popover]')!,
+    meta: card.querySelector<HTMLElement>('[data-combobox-meta]')!,
+    list: card.querySelector<HTMLElement>('[data-combobox-list]')!,
+    timeoutMs:
+      Number.isInteger(parsed) && parsed >= 1 && parsed <= 600_000
+        ? parsed
+        : FIXED_TIMEOUT_MS,
   };
 }
 
@@ -57,36 +69,6 @@ function updateHttpWarning(
   warning.hidden = allowInsecureHttp || !isHttp;
 }
 
-function parseTimeoutMs(raw: string): number | undefined {
-  const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
-  return Math.max(1, Math.min(Math.round(seconds * 1000), 600000));
-}
-
-function validateUrlInput(input: HTMLInputElement): string | null {
-  const value = input.value.trim();
-  if (!value) return null;
-  try {
-    const parsed = new URL(value);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
-    return value;
-  } catch {
-    return null;
-  }
-}
-
-function syncModelSelectionHighlight(card: HTMLElement, value: string): void {
-  const current = value.trim();
-  for (const option of card.querySelectorAll<HTMLButtonElement>(
-    '[data-select-model]',
-  )) {
-    option.setAttribute(
-      'aria-pressed',
-      option.dataset.selectModel === current ? 'true' : 'false',
-    );
-  }
-}
-
 function uniqueProviderId(
   form: HTMLFormElement,
   preferred: string,
@@ -106,123 +88,45 @@ function uniqueProviderId(
   return preferred;
 }
 
-function probePayload(inputs: CardInputs) {
-  const timeoutMs = parseTimeoutMs(inputs.timeout.value);
-  return {
-    id: inputs.id.value.trim(),
-    base_url: inputs.baseUrl.value.trim(),
-    api_key: inputs.apiKey.value,
-    ...(timeoutMs ? { request_timeout_ms: timeoutMs } : {}),
-  };
-}
-
-function runDiscover(
-  card: HTMLElement,
-  button: HTMLButtonElement,
-  api: ApiRequest,
-): void {
-  const inputs = cardInputs(card);
-  const panel = card.querySelector<HTMLElement>('[data-discovery-panel]')!;
-  if (!validateUrlInput(inputs.baseUrl)) {
-    renderDiscoveryError(
-      panel,
-      'Valid API Base URL required',
-      'Enter an http:// or https:// base URL before discovering models.',
-    );
-    inputs.baseUrl.focus();
-    return;
-  }
-  button.disabled = true;
-  button.innerHTML = `${icon('search')}Discovering…`;
-  void api<ModelDiscoveryResult>(
-    '/admin/model/discover',
-    'POST',
-    probePayload(inputs),
-  )
-    .then((result) => {
-      if (!card.isConnected) return;
-      if (result.ok) {
-        renderDiscoverySuccess(panel, result, inputs.model.value);
-      } else if (result.error) {
-        const formatted = formatProbeError(
-          result.error,
-          result.latency_ms,
-          'discover',
-        );
-        renderDiscoveryError(panel, formatted.title, formatted.detail);
-      }
-    })
-    .catch((error: unknown) => {
-      if (!card.isConnected) return;
-      renderDiscoveryError(
-        panel,
-        'Discovery failed',
-        formatHttpClientError(error),
-      );
-    })
-    .finally(() => {
-      if (!button.isConnected) return;
-      button.disabled = false;
-      button.innerHTML = `${icon('search')}Discover models`;
-    });
-}
-
 function runTest(
   card: HTMLElement,
   button: HTMLButtonElement,
   api: ApiRequest,
 ): void {
   const inputs = cardInputs(card);
-  if (!validateUrlInput(inputs.baseUrl)) {
-    renderProbeStatus(
-      card,
-      'danger',
-      'Valid API Base URL required',
-      'Enter an http:// or https:// base URL before testing connectivity.',
-    );
+  const baseUrl = validHttpUrl(inputs.baseUrl.value);
+  if (!baseUrl) {
+    renderProbeStatus(card, 'danger', 'Enter a valid API Base URL.');
     inputs.baseUrl.focus();
     return;
   }
   const model = inputs.model.value.trim();
   if (!model) {
-    renderProbeStatus(
-      card,
-      'danger',
-      'Model ID required',
-      'Enter or discover a model ID before testing connectivity.',
-    );
+    renderProbeStatus(card, 'danger', 'Select or enter a model ID.');
     inputs.model.focus();
     return;
   }
   button.disabled = true;
   button.innerHTML = `${icon('plug')}Testing…`;
-  renderProbeStatus(
-    card,
-    'waiting',
-    'Testing connectivity…',
-    `Sending Chat Completions JSON probe for ${model}.`,
-  );
+  renderProbeStatus(card, 'waiting', `Testing ${model}…`);
   void api<ModelTestResult>('/admin/model/test', 'POST', {
-    ...probePayload(inputs),
+    id: inputs.id.value.trim(),
+    base_url: baseUrl,
+    api_key: inputs.apiKey.value,
     model,
+    request_timeout_ms: inputs.timeoutMs,
   })
     .then((result) => {
       if (!card.isConnected) return;
       if (result.ok) {
-        const transport =
-          result.transport === 'sse' ? 'SSE stream' : 'JSON response';
-        const details = [
-          `${num(result.latency_ms)} ms`,
-          transport,
-          'JSON mode OK',
-        ];
-        if (result.usage)
-          details.push(`${num(result.usage.total_tokens)} tokens`);
+        const transport = result.transport === 'sse' ? 'SSE' : 'JSON';
+        const parts = [`${num(result.latency_ms)} ms`, transport, 'JSON OK'];
+        if (result.usage) parts.push(`${num(result.usage.total_tokens)} tok`);
         renderProbeStatus(
           card,
           'success',
           `Connected · ${result.model}`,
-          details.join(' · '),
+          parts.join(' · '),
         );
       } else if (result.error) {
         const formatted = formatProbeError(
@@ -235,12 +139,7 @@ function runTest(
     })
     .catch((error: unknown) => {
       if (!card.isConnected) return;
-      renderProbeStatus(
-        card,
-        'danger',
-        'Test failed',
-        formatHttpClientError(error),
-      );
+      renderProbeStatus(card, 'danger', formatHttpClientError(error));
     })
     .finally(() => {
       if (!button.isConnected) return;
@@ -254,6 +153,23 @@ export function bindModelForm(
   api: ApiRequest,
   allowInsecureHttp: boolean,
 ): void {
+  for (const card of form.querySelectorAll<HTMLElement>('[data-provider]')) {
+    runAutoDiscovery(card, cardInputs(card), api, allowInsecureHttp);
+  }
+
+  const onOutsidePointer = (event: Event) => {
+    if (!form.isConnected) {
+      document.removeEventListener('pointerdown', onOutsidePointer);
+      return;
+    }
+    for (const card of form.querySelectorAll<HTMLElement>('[data-provider]')) {
+      const box = card.querySelector<HTMLElement>('[data-model-combobox]');
+      if (box && !box.contains(event.target as Node))
+        closeCombobox(card, cardInputs(card));
+    }
+  };
+  document.addEventListener('pointerdown', onOutsidePointer);
+
   form.addEventListener('change', (event) => {
     const presetSelect = (event.target as Element).closest<HTMLSelectElement>(
       '[data-preset]',
@@ -275,79 +191,178 @@ export function bindModelForm(
     }
     updateHttpWarning(card, preset.baseUrl, allowInsecureHttp);
     clearProbeStatus(card);
-    const panel = card.querySelector<HTMLElement>('[data-discovery-panel]');
-    if (panel) {
-      panel.hidden = true;
-      panel.innerHTML = '';
-    }
+    runAutoDiscovery(card, inputs, api, allowInsecureHttp, true);
   });
 
   form.addEventListener('input', (event) => {
-    const target = event.target as HTMLElement;
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
     const card = target.closest<HTMLElement>('[data-provider]');
     if (!card) return;
-    if (target.matches('[data-model-filter]')) {
-      const query = (target as HTMLInputElement).value.trim().toLowerCase();
-      let visible = 0;
-      for (const option of card.querySelectorAll<HTMLButtonElement>(
-        '[data-select-model]',
-      )) {
-        const match =
-          !query || (option.dataset.searchText ?? '').includes(query);
-        option.hidden = !match;
-        if (match) visible++;
-      }
-      const empty = card.querySelector<HTMLElement>('[data-filter-empty]');
-      if (empty) empty.hidden = visible > 0;
-      return;
-    }
-    if (!(target instanceof HTMLInputElement)) return;
+    const inputs = cardInputs(card);
     if (target.name.endsWith('_id')) {
       syncCardTitle(card, target.value);
     } else if (target.name.endsWith('_base_url')) {
-      const inputs = cardInputs(card);
       inputs.preset.value = matchPresetByUrl(target.value)?.id ?? '';
       updateHttpWarning(card, target.value, allowInsecureHttp);
       clearProbeStatus(card);
+      scheduleAutoDiscovery(
+        card,
+        () => cardInputs(card),
+        api,
+        allowInsecureHttp,
+      );
     } else if (target.name.endsWith('_api_key')) {
       clearProbeStatus(card);
+      scheduleAutoDiscovery(
+        card,
+        () => cardInputs(card),
+        api,
+        allowInsecureHttp,
+      );
     } else if (target.name.endsWith('_model')) {
-      syncModelSelectionHighlight(card, target.value);
+      const state = comboboxState(card);
+      state.open = true;
+      state.filtering = true;
+      state.activeIndex = -1;
       clearProbeStatus(card);
+      renderCombobox(card, inputs);
+    }
+  });
+
+  form.addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (
+      !(target instanceof HTMLInputElement) ||
+      !target.name.endsWith('_model')
+    )
+      return;
+    const card = target.closest<HTMLElement>('[data-provider]');
+    if (!card) return;
+    const inputs = cardInputs(card);
+    const state = comboboxState(card);
+    state.open = true;
+    state.filtering = false;
+    state.activeIndex = -1;
+    renderCombobox(card, inputs);
+    if (!state.loaded && !state.loading)
+      runAutoDiscovery(card, inputs, api, allowInsecureHttp);
+  });
+
+  form.addEventListener('focusout', (event) => {
+    const target = event.target as HTMLElement;
+    const card = target.closest<HTMLElement>('[data-provider]');
+    if (!card) return;
+    const inputs = cardInputs(card);
+    if (
+      target instanceof HTMLInputElement &&
+      (target.name.endsWith('_base_url') || target.name.endsWith('_api_key'))
+    ) {
+      if (comboboxState(card).debounceTimer !== null)
+        runAutoDiscovery(card, inputs, api, allowInsecureHttp);
+      return;
+    }
+    if (!inputs.combobox.contains(event.relatedTarget as Node | null)) {
+      closeCombobox(card, inputs);
+    }
+  });
+
+  form.addEventListener('keydown', (event) => {
+    const target = event.target;
+    if (
+      !(target instanceof HTMLInputElement) ||
+      !target.name.endsWith('_model')
+    )
+      return;
+    const card = target.closest<HTMLElement>('[data-provider]');
+    if (!card) return;
+    const inputs = cardInputs(card);
+    const state = comboboxState(card);
+    if (event.key === 'Escape' && state.open) {
+      event.preventDefault();
+      closeCombobox(card, inputs);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!state.open) {
+        state.open = true;
+        renderCombobox(card, inputs);
+      }
+      const options = card.querySelectorAll<HTMLButtonElement>(
+        '[data-select-model]',
+      );
+      if (!options.length) return;
+      state.activeIndex =
+        event.key === 'ArrowDown'
+          ? (state.activeIndex + 1) % options.length
+          : (state.activeIndex - 1 + options.length) % options.length;
+      renderCombobox(card, inputs);
+      card
+        .querySelector<HTMLElement>('.combobox-option.is-active')
+        ?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (event.key === 'Enter' && state.open && state.activeIndex >= 0) {
+      const active = card.querySelector<HTMLButtonElement>(
+        '.combobox-option.is-active',
+      );
+      if (active) {
+        event.preventDefault();
+        target.value = active.dataset.selectModel ?? '';
+        clearProbeStatus(card);
+        closeCombobox(card, inputs);
+      }
+    }
+  });
+
+  form.addEventListener('mousedown', (event) => {
+    const el = event.target as Element;
+    if (
+      el.closest(
+        '[data-combobox-popover], [data-combobox-toggle], [data-combobox-refresh]',
+      )
+    ) {
+      event.preventDefault();
     }
   });
 
   form.addEventListener('click', (event) => {
-    const selectButton = (event.target as Element).closest<HTMLButtonElement>(
-      '[data-select-model]',
-    );
-    if (selectButton) {
-      const card = selectButton.closest<HTMLElement>('[data-provider]');
-      if (!card) return;
-      const chosen = selectButton.dataset.selectModel ?? '';
-      cardInputs(card).model.value = chosen;
-      syncModelSelectionHighlight(card, chosen);
+    const el = event.target as Element;
+    const card = el.closest<HTMLElement>('[data-provider]');
+    if (!card) return;
+    const inputs = cardInputs(card);
+
+    const option = el.closest<HTMLButtonElement>('[data-select-model]');
+    if (option) {
+      inputs.model.value = option.dataset.selectModel ?? '';
       clearProbeStatus(card);
+      closeCombobox(card, inputs);
       return;
     }
 
-    const actionButton = (event.target as Element).closest<HTMLButtonElement>(
-      '[data-model-action]',
-    );
-    if (!actionButton || actionButton.disabled) return;
-    const card = actionButton.closest<HTMLElement>('[data-provider]');
-    if (!card) return;
-    const action = actionButton.dataset.modelAction;
-    if (action === 'close-discovery') {
-      const panel = card.querySelector<HTMLElement>('[data-discovery-panel]');
-      if (panel) {
-        panel.hidden = true;
-        panel.innerHTML = '';
+    if (el.closest('[data-combobox-toggle]')) {
+      const state = comboboxState(card);
+      if (state.open) {
+        closeCombobox(card, inputs);
+      } else {
+        state.open = true;
+        state.filtering = false;
+        state.activeIndex = -1;
+        renderCombobox(card, inputs);
+        inputs.model.focus();
+        if (!state.loaded && !state.loading)
+          runAutoDiscovery(card, inputs, api, allowInsecureHttp);
       }
-    } else if (action === 'discover') {
-      runDiscover(card, actionButton, api);
-    } else if (action === 'test') {
-      runTest(card, actionButton, api);
+      return;
     }
+
+    if (el.closest('[data-combobox-refresh]')) {
+      runAutoDiscovery(card, inputs, api, allowInsecureHttp, true);
+      return;
+    }
+
+    const testBtn = el.closest<HTMLButtonElement>('[data-model-action="test"]');
+    if (testBtn && !testBtn.disabled) runTest(card, testBtn, api);
   });
 }

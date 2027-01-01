@@ -66,15 +66,17 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
     })),
   ).toEqual({ local: 0, session: 0, cookie: '' });
   await page.getByRole('link', { name: 'Models', exact: true }).click();
+  await expect(page.getByLabel('Timeout (s)')).toHaveCount(0);
   await page.getByLabel('Model').fill('browser-tested-model');
   await page.getByLabel('API Key').fill('browser-test-only-secret');
-  await page.getByLabel('Timeout (s)').fill('65');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('#notice')).toContainText('Settings saved.');
   await page.reload();
   await expect(page.getByLabel('Model')).toHaveValue('browser-tested-model');
   await expect(page.getByLabel('API Key')).toHaveValue('');
-  await expect(page.getByLabel('Timeout (s)')).toHaveValue('65');
+  await expect(page.locator('[data-key-preview]').first()).toHaveText(
+    'brow••••cret',
+  );
   expect(await page.content()).not.toContain('browser-test-only-secret');
   await page.getByRole('button', { name: 'Add provider' }).click();
   const backup = page.locator('[data-provider]').last();
@@ -91,15 +93,26 @@ test('browser session, persistent settings, diagnostics, recovery and mobile lay
   await expect(page.locator('[data-provider]')).toHaveCount(2);
   await expect(page.getByLabel('Model').nth(1)).toHaveValue('backup-model');
   await expect(page.getByLabel('API Key').nth(1)).toHaveValue('');
+  await expect(page.locator('[data-key-preview]').nth(1)).toHaveText(
+    'brow••••cret',
+  );
   await expect(page.getByLabel('Failure threshold')).toHaveValue('1');
   await expect(page.getByLabel('Cooldown')).toHaveValue('2m');
   expect(await page.content()).not.toContain('browser-backup-secret');
   // A second browser editor commits first; this page must not overwrite it.
   const before = await (await page.request.get('/admin/model')).json();
+  expect(before.providers[0].request_timeout_ms).toBe(180000);
+  expect(before.providers[1].request_timeout_ms).toBe(180000);
   const providers = before.providers.map(
-    ({ health, api_key_configured, ...provider }: Record<string, unknown>) => {
+    ({
+      health,
+      api_key_configured,
+      api_key_preview,
+      ...provider
+    }: Record<string, unknown>) => {
       void health;
       void api_key_configured;
+      void api_key_preview;
       return provider;
     },
   );

@@ -97,7 +97,7 @@ function shell() {
         `<a href="#${id}" data-nav="${id}">${icon(id)}<span>${text}</span></a>`,
     )
     .join('');
-  app.innerHTML = `<aside class="sidebar"><a class="wordmark" href="#overview"><span class="logo" aria-hidden="true">m<span>↗</span></span><span>miniflux<span class="light"> / ai</span></span></a><div class="nav-caption">CONSOLE</div><nav aria-label="Main">${navigation}</nav><div class="sidebar-bottom"><button class="logout" data-action="logout">${icon('logout')}Sign out</button></div></aside><div class="workspace-main"><header class="topbar"><div><span class="subtle">Console</span><span class="divider">/</span><span id="breadcrumb">Overview</span></div><span class="top-tag"><span class="dot"></span>Admin</span></header><main id="content" tabindex="-1"></main></div>`;
+  app.innerHTML = `<header class="site-header"><div class="site-header-inner"><a class="wordmark" href="#overview"><span class="logo" aria-hidden="true">m</span><span>miniflux<span class="light">/ai</span></span></a><nav aria-label="Main">${navigation}</nav><button class="logout" data-action="logout">${icon('logout')}Sign out</button></div></header><main id="content" tabindex="-1"></main>`;
 }
 
 async function prepareScopeEditor(ticket: number) {
@@ -129,7 +129,6 @@ async function render() {
     else node.removeAttribute('aria-current');
   });
   const name = routes.find(([id]) => id === current)?.[1] ?? 'Overview';
-  document.querySelector('#breadcrumb')!.textContent = name;
   document.title = `${name} · miniflux-ai`;
   const content = document.querySelector<HTMLElement>('#content')!;
   content.innerHTML = '<output class="loading">Loading…</output>';

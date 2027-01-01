@@ -23,12 +23,13 @@ const icons: Record<string, string> = {
   refresh:
     '<path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 3M4 16l2 3a7 7 0 0 0 12-2"/>',
   logout: '<path d="M10 4H4v16h6m4-13 5 5-5 5M9 12h11"/>',
-  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
   plug: '<path d="M12 22v-5M9 8V2M15 8V2M18 8v4a6 6 0 0 1-12 0V8z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
 };
 
 export const icon = (name: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? icons.entries}</svg>`;
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? icons.entries}</svg>`;
 
 const labels: Record<string, string> = {
   ready: 'Ready',
@@ -68,8 +69,8 @@ export function empty(message: string) {
   return `<div class="empty">${icon('entries')}<strong>${esc(message)}</strong></div>`;
 }
 
-export function heading(title: string) {
-  return `<div class="page-heading"><h1>${title}</h1><button data-action="refresh">${icon('refresh')}Refresh</button></div>`;
+export function heading(title: string, extra = '') {
+  return `<div class="page-heading"><div class="page-heading-title"><h1>${title}</h1>${extra}</div><div class="page-heading-actions"><button data-action="refresh">${icon('refresh')}Refresh</button></div></div>`;
 }
 
 export function loadErrorView(error: unknown) {
